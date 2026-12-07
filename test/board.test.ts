@@ -67,6 +67,25 @@ describe('finish time', () => {
   });
 });
 
+describe('finish time across changed plans', () => {
+  const card = (events: Event[], minute: number) => buildCard('s', events, live('busy'), minute * MIN)!;
+
+  it('starts the clock again for work under a new title', () => {
+    const built = buildPlan([plan, cmd(1, 'done', '1'), cmd(500, 'plan', 'Other job', 'Run', 'Save')])!;
+    expect(built.startedAt).toBe(500 * MIN);
+    expect(buildPlan([plan, cmd(500, 'plan', 'Job', 'Prepare', 'Ideas')])!.startedAt).toBe(0);
+  });
+
+  it('shows the change only against the same work reached the same way', () => {
+    const events = [cmd(0, 'plan', 'Job', 'A', 'B'), cmd(0, 'start', '1'), cmd(0, 'start', '2'),
+      cmd(10, 'count', '1', '10', '100'), cmd(10, 'count', '2', '20', '100')];
+    const same = card([...events, cmd(30, 'count', '1', '20', '100')], 30);
+    expect(same.etaBefore).toBeDefined();
+    const changed = card([...events, cmd(30, 'plan', 'Job', 'A', 'B', 'C')], 31);
+    expect(changed.etaBefore).toBeUndefined();
+  });
+});
+
 describe('state', () => {
   it('is active while busy and finished once the plan is done', () => {
     expect(state([plan], live('busy'))).toBe('active');
