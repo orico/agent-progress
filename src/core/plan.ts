@@ -36,7 +36,8 @@ export function buildPlan(events: Event[]): Plan | undefined {
     if (event.kind === 'plan') {
       plan = {
         title: event.title,
-        startedAt: plan?.startedAt ?? event.t,
+        // A new title is new work: its clock starts now, not at the session's first plan.
+        startedAt: plan?.title === event.title ? plan.startedAt : event.t,
         steps: buildSteps(event.steps, plan?.steps ?? []),
       };
       continue;

@@ -4,7 +4,7 @@ import { Event } from './events';
 import { Eta, planEta, stepEta } from './eta';
 import { LiveSession, readLiveSessions } from './liveSessions';
 import { pauseState } from './pause';
-import { buildPlan, fraction, planFraction, statusOf, Step } from './plan';
+import { buildPlan, fraction, leaves, Plan, planFraction, statusOf, Step } from './plan';
 import { judge, State } from './state';
 import { loggedSessions, readEvents } from './store';
 
@@ -37,10 +37,19 @@ const row = (step: Step, now: number): Row => ({
   children: step.children.map((c) => row(c, now)),
 });
 
-function etaAt(events: Event[], now: number): Eta | undefined {
-  const known = events.filter((e) => e.t <= now);
-  const plan = buildPlan(known);
-  return plan && planEta(plan, known, now);
+const sameWork = (a: Plan, b: Plan) =>
+  a.title === b.title && leaves(a.steps).map((s) => s.name).join('\n') === leaves(b.steps).map((s) => s.name).join('\n');
+
+/**
+ * The finish time given at `then`, for the change shown beside today's. None when it was for other
+ * work or reached another way: the difference would say nothing about this work running late.
+ */
+function etaBefore(events: Event[], plan: Plan, eta: Eta, then: number): number | undefined {
+  const known = events.filter((e) => e.t <= then);
+  const old = buildPlan(known);
+  if (!old || !sameWork(old, plan)) return undefined;
+  const given = planEta(old, known, then);
+  return given?.basis === eta.basis ? given.at : undefined;
 }
 
 export function buildCard(id: string, events: Event[], live: LiveSession | undefined, now: number): Card | undefined {
@@ -58,6 +67,7 @@ export function buildCard(id: string, events: Event[], live: LiveSession | undef
   const { state, reason } = judge({ live, plan, pause: pauseState(events), declaredFinished });
   const cwd = live?.cwd || signals.find((s) => s.cwd)?.cwd || '';
   const running = state === 'active';
+  const eta = running && plan ? planEta(plan, events, now) : undefined;
 
   return {
     id,
@@ -66,8 +76,8 @@ export function buildCard(id: string, events: Event[], live: LiveSession | undef
     state,
     reason,
     share: state === 'finished' ? 1 : plan && planFraction(plan),
-    eta: running && plan ? planEta(plan, events, now) : undefined,
-    etaBefore: running ? etaAt(events, now - COMPARE_MS)?.at : undefined,
+    eta,
+    etaBefore: plan && eta && etaBefore(events, plan, eta, now - COMPARE_MS),
     lastNews: Math.max(live?.statusAt ?? 0, events.at(-1)?.t ?? 0),
     steps: plan ? plan.steps.map((s) => row(s, now)) : [],
   };
