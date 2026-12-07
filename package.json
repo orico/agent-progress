@@ -49,8 +49,9 @@
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "package": "npm run build && vsce package --no-dependencies --allow-missing-repository -o agent-progress.vsix",
-    "setup": "npm run package && node scripts/install.mjs"
+    "package": "npm run build && vsce package --no-dependencies -o agent-progress.vsix",
+    "setup": "npm run package && node scripts/install.mjs",
+    "check:pii": "node scripts/check-pii.mjs"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
@@ -59,5 +60,16 @@
     "esbuild": "^0.28.2",
     "typescript": "^5.9.0",
     "vitest": "^3.0.0"
+  },
+  "author": {
+    "name": "Ori Cohen"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/orico/agent-progress.git"
+  },
+  "homepage": "https://github.com/orico/agent-progress#readme",
+  "bugs": {
+    "url": "https://github.com/orico/agent-progress/issues"
   }
 }

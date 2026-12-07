@@ -1,33 +1,65 @@
 # Agent Progress
 
-A side bar (VS Code or Cursor) listing every Claude Code session on this machine:
-percent done, finish time, and whether it is **active**, **holding** (needs you),
-**stopped** (closed with work left) or **finished**.
+One narrow side bar for every Claude Code session on your machine: how far along it is,
+when it should finish, and whether it needs you. For Cursor and VS Code.
+
+<img src="docs/panel.png" alt="The side bar with a session that is holding, one active, one stopped and one finished" width="360">
+
+*Sample data.*
+
+| State | Meaning | Leaves the list |
+|---|---|---|
+| holding | Needs you: a question, a permission box, or work left when the turn ended | Never |
+| active | Working, or a background job it started is running | Never |
+| stopped | Session closed with work left | After 24 hours |
+| finished | Work done, or nothing pending | After 30 minutes |
 
 ## Install
 
-    npm install && npm run setup
+Needs Node 18 or newer and Claude Code. Tried on macOS with Cursor.
 
-Copies the `progress` command to `~/.claude/progress/`, adds hooks to
-`~/.claude/settings.json` (the old file is saved beside the command) and installs the
-extension. Set `EDITOR_CLI` to use an editor other than Cursor. Reload the window.
+```sh
+git clone https://github.com/orico/agent-progress.git
+cd agent-progress
+npm install && npm run setup
+```
 
-## How agents report
+For another editor, name its command: `EDITOR_CLI=code npm run setup`.
 
-    node ~/.claude/progress/progress.js plan "Title" "Stage" "> Subtask" "Stage"
-    node ~/.claude/progress/progress.js start 2
-    node ~/.claude/progress/progress.js count 2 31 52    # a long program can call this itself
-    node ~/.claude/progress/progress.js done 2
-    node ~/.claude/progress/progress.js hold "approve the next experiment"
-    node ~/.claude/progress/progress.js finish
+`setup` changes three things:
 
-## What the numbers mean
+| What | Where |
+|---|---|
+| Copies the `progress` command | `~/.claude/progress/` |
+| Adds hooks that record when a session works, waits or ends | `~/.claude/settings.json` (the old file is saved in `~/.claude/progress/`) |
+| Installs the extension | Your editor |
 
-- **Percent:** stages weigh the same, as do the subtasks inside a stage.
-- **Finish time:** from the item pace when the only work left counts items; otherwise
-  from the working time so far, marked *rough*. Waiting time is left out.
-- **Cleared:** finished after 30 minutes, stopped after 24 hours (both are settings).
-  Only the view is cleared; the logs in `~/.claude/progress/events/` stay.
+Then **tell your agents to report**: paste [docs/agent-rule.md](docs/agent-rule.md) into
+`~/.claude/CLAUDE.md`. Without it, sessions show their state but no percent or finish time.
+Reload the editor window when no agent is working, because a reload stops them.
 
-Open sessions are read from `~/.claude/sessions/`, which is not a documented format.
-If a Claude Code update changes it, `src/core/liveSessions.ts` is the file to fix.
+To remove it, uninstall the extension and take the `progress.js` hooks and the rule out of those two files.
+
+## Reading the numbers
+
+| Shown | Meaning |
+|---|---|
+| Percent | Stages weigh the same, as do the subtasks inside a stage |
+| `14:07` | Finish time from the pace of the items counted |
+| `~14:07` | Rough: from the working time so far, with waiting left out |
+| `≥14:07` | No sooner than the slowest counted step |
+| `+15m` | The finish time moved this much in the last 15 minutes |
+| `104/742` | Items done; on hover when the side bar is narrow |
+
+## Privacy
+
+Everything stays on your machine; nothing is sent anywhere. The logs in
+`~/.claude/progress/events/` hold the plan, the times, the project folder and the first
+200 characters of your latest prompt.
+
+## Limits
+
+Open sessions are read from `~/.claude/sessions/`, which is not a documented format. If a
+Claude Code update changes it, [src/core/liveSessions.ts](src/core/liveSessions.ts) is the file to fix.
+
+Not made by or affiliated with Anthropic.
