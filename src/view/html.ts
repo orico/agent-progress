@@ -30,7 +30,7 @@ function etaLine(card: Card, now: number): string {
   const rough = card.eta.basis === 'overall' ? ' (rough)' : '';
   const moved = card.etaBefore === undefined ? 0 : card.eta.at - card.etaBefore;
   const drift = Math.abs(moved) < SAME_ETA_MS ? '' :
-    ` · ${Math.round(Math.abs(moved) / 60_000)} min ${moved > 0 ? 'later' : 'sooner'} than 15 min ago`;
+    ` · moved ${Math.round(Math.abs(moved) / 60_000)} min ${moved > 0 ? 'later' : 'sooner'} in the last 15 min`;
   return `finishes about ${clock(card.eta.at, now)}${rough}${drift}`;
 }
 
@@ -76,7 +76,7 @@ header{display:flex;justify-content:space-between;gap:8px;font-size:.85em} heade
 h3{margin:4px 0;font-size:1em;overflow-wrap:anywhere}
 progress{width:calc(100% - 3.5em);height:8px} .share{margin-left:.5em}
 ul{list-style:none;padding:0;margin:6px 0 0}
-li{display:flex;justify-content:space-between;gap:8px} li.waiting{opacity:.6} .value{white-space:nowrap}
+li{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:8px} li.waiting{opacity:.6} .value{white-space:nowrap;margin-left:auto}
 .note,footer{font-size:.85em;opacity:.8} footer{margin-top:4px}`;
 
 export function pageHtml(body: string): string {
