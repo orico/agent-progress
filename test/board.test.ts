@@ -51,6 +51,12 @@ describe('finish time', () => {
     expect(planEta(buildPlan(events)!, events, 10 * MIN)).toEqual({ at: 40 * MIN, basis: 'items' });
   });
 
+  it('never finishes before its slowest counted step', () => {
+    const slow = [cmd(0, 'plan', 'Job', 'Done', 'Items', 'Later'), cmd(1, 'done', '1'), cmd(1, 'start', '2'),
+      cmd(11, 'count', '2', '1', '100')];
+    expect(planEta(buildPlan(slow)!, slow, 11 * MIN)).toEqual({ at: 1001 * MIN, basis: 'atLeast' });
+  });
+
   it('gives none before anything is measured', () => {
     expect(planEta(buildPlan([plan])!, [plan], 5 * MIN)).toBeUndefined();
   });

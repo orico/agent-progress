@@ -4,7 +4,7 @@ import { Event } from './events';
 import { Eta, planEta, stepEta } from './eta';
 import { LiveSession, readLiveSessions } from './liveSessions';
 import { pauseState } from './pause';
-import { buildPlan, fraction, leaves, Plan, planFraction, statusOf, Step } from './plan';
+import { buildPlan, fraction, planFraction, statusOf, Step } from './plan';
 import { judge, State } from './state';
 import { loggedSessions, readEvents } from './store';
 
@@ -18,7 +18,6 @@ export interface Card {
   share?: number;
   eta?: Eta;
   etaBefore?: number;
-  finishedRecently: number;
   lastNews: number;
   steps: Row[];
 }
@@ -43,9 +42,6 @@ function etaAt(events: Event[], now: number): Eta | undefined {
   const plan = buildPlan(known);
   return plan && planEta(plan, known, now);
 }
-
-const recentlyDone = (plan: Plan, now: number) =>
-  leaves(plan.steps).filter((s) => s.doneAt !== undefined && now - s.doneAt <= COMPARE_MS).length;
 
 export function buildCard(id: string, events: Event[], live: LiveSession | undefined, now: number): Card | undefined {
   const signals = events.flatMap((e) => (e.kind === 'signal' ? [e] : []));
@@ -72,7 +68,6 @@ export function buildCard(id: string, events: Event[], live: LiveSession | undef
     share: state === 'finished' ? 1 : plan && planFraction(plan),
     eta: running && plan ? planEta(plan, events, now) : undefined,
     etaBefore: running ? etaAt(events, now - COMPARE_MS)?.at : undefined,
-    finishedRecently: plan ? recentlyDone(plan, now) : 0,
     lastNews: Math.max(live?.statusAt ?? 0, events.at(-1)?.t ?? 0),
     steps: plan ? plan.steps.map((s) => row(s, now)) : [],
   };
