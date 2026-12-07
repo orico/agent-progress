@@ -3,81 +3,91 @@ import { Card, Row } from '../core/board';
 
 const QUIET_MS = 15 * 60_000;
 const SAME_ETA_MS = 2 * 60_000;
-const MARK: Record<Row['status'], string> = { done: '✔', running: '▶', waiting: '·' };
+const ETA_PREFIX = { items: '', overall: '~', atLeast: '≥' };
+const ETA_MEANING = {
+  items: 'from the pace of the items counted',
+  overall: 'rough: from the working time so far',
+  atLeast: 'no sooner than the slowest counted step',
+};
 
 const escape = (text: string) =>
   text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 export const percent = (share: number) => `${Math.floor(share * 100)}%`;
 
+/** 24-hour time, with the day only when it is not today. */
 export function clock(at: number, now: number): string {
   const date = new Date(at);
-  const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const time = date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   return date.toDateString() === new Date(now).toDateString()
     ? time
-    : `${date.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${time}`;
+    : `${date.toLocaleDateString('en-GB', { weekday: 'short' })} ${time}`;
 }
 
-export const ago = (ms: number) => {
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) return 'just now';
-  return minutes < 60 ? `${minutes} min ago` : `${Math.floor(minutes / 60)} h ${minutes % 60} min ago`;
-};
+const minutes = (ms: number) => Math.round(ms / 60_000);
 
-function etaLine(card: Card, now: number): string {
-  if (card.state !== 'active') return '';
-  if (!card.eta) return card.steps.length ? 'finish time: not enough measured yet' : '';
-  const rough = card.eta.basis === 'overall' ? ' (rough)' : '';
+function etaHtml(card: Card, now: number): string {
+  if (!card.eta) return '';
   const moved = card.etaBefore === undefined ? 0 : card.eta.at - card.etaBefore;
-  const drift = Math.abs(moved) < SAME_ETA_MS ? '' :
-    ` · moved ${Math.round(Math.abs(moved) / 60_000)} min ${moved > 0 ? 'later' : 'sooner'} in the last 15 min`;
-  return `finishes about ${clock(card.eta.at, now)}${rough}${drift}`;
+  const drift = Math.abs(moved) < SAME_ETA_MS ? '' : ` ${moved > 0 ? '+' : '−'}${minutes(Math.abs(moved))}m`;
+  return `<span title="Finish time, ${ETA_MEANING[card.eta.basis]}. +/− is the change over 15 minutes.">` +
+    `${ETA_PREFIX[card.eta.basis]}${clock(card.eta.at, now)}${drift}</span>`;
 }
 
-function rowHtml(row: Row, now: number, depth: number): string {
-  const count = row.count ? ` ${row.count.done} of ${row.count.total}` : '';
-  const eta = row.eta && row.status === 'running' ? ` · about ${clock(row.eta, now)}` : '';
-  const value = row.status === 'waiting' ? 'waiting' : percent(row.share);
-  // Subtasks of a finished or untouched stage are folded away.
+function rowHtml(row: Row, now: number, isSub: boolean): string {
+  const count = row.count ? `${row.count.done}/${row.count.total}` : '';
+  const value = row.status === 'done' ? '✓' : row.status === 'running' ? percent(row.share) : '';
+  const eta = row.eta && row.status === 'running' ? clock(row.eta, now) : '';
+  // Subtasks of a finished stage are folded away.
   const children = row.status === 'done' ? [] : row.children;
-  return `<li class="${row.status}" style="padding-left:${depth}em"><span>${MARK[row.status]} ${escape(row.name)}</span>` +
-    `<span class="value">${count} ${value}${eta}</span></li>` +
-    children.map((c) => rowHtml(c, now, depth + 1)).join('');
+  return `<tr class="${row.status}" title="${escape(`${row.name} ${count}`.trim())}">` +
+    `<td class="name${isSub ? ' sub' : ''}"><div>${escape(row.name)}</div></td>` +
+    `<td class="count">${count}</td><td>${value}</td><td>${eta}</td></tr>` +
+    children.map((c) => rowHtml(c, now, true)).join('');
 }
 
 function cardHtml(card: Card, now: number): string {
   const quiet = card.state === 'active' && now - card.lastNews > QUIET_MS;
-  const notes = [
-    card.reason,
-    etaLine(card, now),
-    card.finishedRecently ? `${card.finishedRecently} step(s) finished in the last 15 min` : '',
-    quiet ? '⚠ quiet for over 15 min' : '',
-  ].filter(Boolean) as string[];
-  const bar = card.share === undefined
-    ? '<div class="note">no plan reported, so no percent</div>'
-    : `<progress max="1" value="${card.share}"></progress><span class="share">${percent(card.share)}</span>`;
-  return `<section class="${card.state}"><header><b>${card.state.toUpperCase()}</b><span>${escape(card.project)}</span></header>` +
-    `<h3>${escape(card.title)}</h3>${bar}` +
-    notes.map((n) => `<div class="note">${escape(n)}</div>`).join('') +
-    `<ul>${card.steps.map((s) => rowHtml(s, now, 0)).join('')}</ul>` +
-    `<footer>last news ${ago(now - card.lastNews)}</footer></section>`;
+  const status = [
+    `<b>${card.state}</b>`,
+    etaHtml(card, now),
+    quiet ? `quiet ${minutes(now - card.lastNews)}m` : '',
+    escape(card.project),
+  ].filter(Boolean).join(' · ');
+  const share = card.share === undefined ? '' : percent(card.share);
+  const bar = card.share === undefined || card.state === 'finished' ? '' : `<progress max="1" value="${card.share}"></progress>`;
+  const reason = card.state === 'holding' && card.reason ? `<div class="reason">${escape(card.reason)}</div>` : '';
+  const rows = card.state === 'finished' ? '' : card.steps.map((s) => rowHtml(s, now, false)).join('');
+  return `<section class="${card.state}" title="${escape(card.title)}">` +
+    `<header><h3>${escape(card.title)}</h3><span>${share}</span></header>` +
+    `<div class="status">${status}</div>${reason}${bar}` +
+    (rows ? `<table>${rows}</table>` : '') + `</section>`;
 }
 
 export function boardHtml(cards: Card[], now: number): string {
-  return cards.length ? cards.map((c) => cardHtml(c, now)).join('') : '<p>No sessions to show.</p>';
+  return cards.length ? cards.map((c) => cardHtml(c, now)).join('') : '<p>No sessions.</p>';
 }
 
+/** Below this width the item counts move to the row's tooltip. */
+const COUNT_COLUMN_MIN_PX = 260;
+
 const STYLE = `
-body{padding:0 8px;font-family:var(--vscode-font-family);color:var(--vscode-foreground)}
-section{border:1px solid var(--vscode-widget-border,#8884);border-left:4px solid var(--c);border-radius:4px;padding:8px;margin:8px 0}
+body{padding:0 4px;font-family:var(--vscode-font-family);font-size:12px;line-height:1.3;color:var(--vscode-foreground)}
+section{border-left:3px solid var(--c);padding:0 0 0 5px;margin:0 0 10px}
 .active{--c:var(--vscode-charts-green)} .holding{--c:var(--vscode-charts-yellow)}
 .stopped{--c:var(--vscode-charts-red)} .finished{--c:var(--vscode-charts-blue)}
-header{display:flex;justify-content:space-between;gap:8px;font-size:.85em} header b{color:var(--c)}
-h3{margin:4px 0;font-size:1em;overflow-wrap:anywhere}
-progress{width:calc(100% - 3.5em);height:8px} .share{margin-left:.5em}
-ul{list-style:none;padding:0;margin:6px 0 0}
-li{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:8px} li.waiting{opacity:.6} .value{white-space:nowrap;margin-left:auto}
-.note,footer{font-size:.85em;opacity:.8} footer{margin-top:4px}`;
+header{display:flex;justify-content:space-between;gap:6px;font-weight:600}
+h3{margin:0;font-size:1em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.status{font-size:11px;opacity:.85} .status b{color:var(--c)}
+.reason{color:var(--c)}
+progress{display:block;width:100%;height:3px;margin:3px 0}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td{padding:1px 0 1px 5px;text-align:right;white-space:nowrap;vertical-align:top;border-top:1px solid var(--vscode-widget-border,#8883)}
+td.name{padding-left:0;text-align:left;white-space:normal;width:100%;overflow-wrap:anywhere}
+td.sub{padding-left:8px}
+td.name div{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+tr.waiting,tr.done{opacity:.55}
+.count{display:none} @media (min-width:${COUNT_COLUMN_MIN_PX}px){.count{display:table-cell}}`;
 
 export function pageHtml(body: string): string {
   return `<!DOCTYPE html><html><head><meta charset="utf-8">` +
