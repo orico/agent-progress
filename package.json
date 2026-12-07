@@ -2,7 +2,7 @@
   "name": "agent-progress",
   "displayName": "Agent Progress",
   "description": "Side bar showing every Claude Code session: percent done, finish time, and whether it is active, holding, stopped or finished.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "orico",
   "license": "MIT",
   "engines": {
