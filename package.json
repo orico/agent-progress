@@ -1,0 +1,41 @@
+{
+  "name": "agent-progress",
+  "displayName": "Agent Progress",
+  "description": "Side bar showing every Claude Code session: percent done, finish time, and whether it is active, holding, stopped or finished.",
+  "version": "0.1.0",
+  "publisher": "orico",
+  "license": "MIT",
+  "engines": { "vscode": "^1.85.0" },
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [{ "id": "agentProgress", "title": "Agent Progress", "icon": "media/icon.svg" }]
+    },
+    "views": {
+      "agentProgress": [{ "type": "webview", "id": "agentProgress.board", "name": "Sessions" }]
+    },
+    "configuration": {
+      "title": "Agent Progress",
+      "properties": {
+        "agentProgress.keepFinishedMinutes": { "type": "number", "default": 30, "description": "Minutes a finished session stays on the board." },
+        "agentProgress.keepStoppedHours": { "type": "number", "default": 24, "description": "Hours a stopped session stays on the board." }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "package": "npm run build && vsce package --no-dependencies --allow-missing-repository -o agent-progress.vsix",
+    "setup": "npm run package && node scripts/install.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "~1.85.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.0",
+    "vitest": "^3.0.0"
+  }
+}
