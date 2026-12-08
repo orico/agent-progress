@@ -32,11 +32,25 @@ For another editor, name its command: `EDITOR_CLI=code npm run setup`.
 |---|---|
 | Copies the `progress` command | `~/.claude/progress/` |
 | Adds hooks that record when a session works, waits or ends | `~/.claude/settings.json` (the old file is saved in `~/.claude/progress/`) |
-| Installs the extension | Your editor |
+| Copies the board file, the code that draws the side bar | `~/.claude/progress/` |
+| Installs the extension, only when it changed | Your editor |
 
 Then **tell your agents to report**: paste [docs/agent-rule.md](docs/agent-rule.md) into
 `~/.claude/CLAUDE.md`. Without it, sessions show their state but no percent or finish time.
-Reload the editor window when no agent is working, because a reload stops them.
+Reload the editor window once, when no agent is working, because a reload stops them.
+
+## Updating
+
+Run `npm run setup` again. Most changes need no reload:
+
+| What changed | What happens | Reload needed |
+|---|---|---|
+| What the side bar shows (anything under `src/core/` or `src/view/`) | `setup` copies the new board file to `~/.claude/progress/board.js`; the side bar loads it within 5 seconds | No |
+| The extension itself (`src/extension.ts`, `src/hotModule.ts`, `src/boardModule.ts` or `package.json`) | `setup` reinstalls the extension | Yes, once |
+
+`setup` tells you which of the two happened. If the board file is missing, or was built for a
+different extension version, the side bar uses the copy packed inside the extension. Whoever changes
+what `renderPage` takes or returns must raise `BOARD_CONTRACT` in [src/boardModule.ts](src/boardModule.ts).
 
 To remove it, uninstall the extension and take the `progress.js` hooks and the rule out of those two files.
 
