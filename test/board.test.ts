@@ -175,3 +175,16 @@ describe('steps nested under the step they wait for', () => {
   });
 });
 
+describe('a step named by its name', () => {
+  it('is found when the plan is renumbered', () => {
+    const t = 1_000_000;
+    const plan = buildPlan([
+      parseCommand(['plan', 'T', 'A', '> L6h', 'B'], t),
+      parseCommand(['count', 'L6h', '10', '90'], t + 1),
+      parseCommand(['plan', 'T', 'A', '> x', '>> L6h'], t + 2),
+      parseCommand(['count', 'L6h', '30', '90'], t + 3),
+    ]);
+    expect(plan && plan.steps[0].children[0].children[0].count?.done).toBe(30);
+  });
+});
+
