@@ -26,9 +26,9 @@ describe('plan and percent', () => {
     expect(numberSteps(['A', '> a1', '> a2', 'B']).map((s) => s.id)).toEqual(['1', '1.1', '1.2', '2']);
   });
 
-  it('weighs stages equally and counts items', () => {
+  it('weighs every task equally and counts items', () => {
     const built = buildPlan([plan, cmd(1, 'done', '1'), cmd(2, 'count', '2.1', '5', '10')])!;
-    expect(planFraction(built)).toBeCloseTo(0.5 + 0.5 * 0.25);
+    expect(planFraction(built)).toBeCloseTo((1 + 0.5 + 0) / 3);
   });
 
   it('marks a stage done once its subtasks are', () => {
@@ -198,6 +198,19 @@ describe('a finished step with unfinished steps under it', () => {
     ]);
     expect(plan && fraction(plan.steps[0])).toBeCloseTo(0.75);
     expect(plan && statusOf(plan.steps[0])).toBe('running');
+  });
+});
+
+describe('every task weighs the same', () => {
+  it('however deep it sits', () => {
+    const t = 1_000_000;
+    const plan = buildPlan([
+      parseCommand(['plan', 'T', 'Stage', '> built', '>> trial', '>>> searches', '>>>> L3', '>>>>> L4'], t),
+      parseCommand(['done', 'built'], t + 1),
+      parseCommand(['done', 'trial'], t + 2),
+    ]);
+    expect(plan && fraction(plan.steps[0])).toBeCloseTo(2 / 5);
+    expect(plan && planFraction(plan)).toBeCloseTo(2 / 5);
   });
 });
 
