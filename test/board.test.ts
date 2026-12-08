@@ -7,7 +7,7 @@ import { buildCard, isShown, readBoard } from '../src/core/board';
 import { Event } from '../src/core/events';
 import { planEta, stepEta } from '../src/core/eta';
 import { LiveSession } from '../src/core/liveSessions';
-import { buildPlan, fraction, planFraction } from '../src/core/plan';
+import { buildPlan, fraction, planFraction, statusOf } from '../src/core/plan';
 import { appendEvent, readEvents } from '../src/core/store';
 import { hookEvent } from '../src/hook';
 import { boardHtml } from '../src/view/html';
@@ -185,6 +185,19 @@ describe('a step named by its name', () => {
       parseCommand(['count', 'L6h', '30', '90'], t + 3),
     ]);
     expect(plan && plan.steps[0].children[0].children[0].count?.done).toBe(30);
+  });
+});
+
+describe('a finished step with unfinished steps under it', () => {
+  it('is not complete until they are', () => {
+    const t = 1_000_000;
+    const plan = buildPlan([
+      parseCommand(['plan', 'T', 'L6', '> Haiku', '>> L6i'], t),
+      parseCommand(['done', 'Haiku'], t + 1),
+      parseCommand(['count', 'L6i', '1', '2'], t + 2),
+    ]);
+    expect(plan && fraction(plan.steps[0])).toBeCloseTo(0.75);
+    expect(plan && statusOf(plan.steps[0])).toBe('running');
   });
 });
 
