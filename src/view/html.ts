@@ -46,15 +46,21 @@ function progressCells(row: Row, now: number): [string, string] {
   return ['…', running];
 }
 
-function rowHtml(row: Row, now: number, isSub: boolean): string {
+/** Each level of nesting moves a row this far right: a task sits under the one it waits for. */
+const INDENT_PX = 8;
+
+const allDone = (rows: Row[]): boolean => rows.every((r) => r.status === 'done' && allDone(r.children));
+
+function rowHtml(row: Row, now: number, depth: number): string {
   const count = row.count ? `${row.count.done}/${row.count.total}` : '';
   const [value, time] = progressCells(row, now);
-  // Subtasks of a finished stage are folded away.
-  const children = row.status === 'done' ? [] : row.children;
+  // The steps under a finished step are folded away once they are all finished too.
+  const children = row.status === 'done' && allDone(row.children) ? [] : row.children;
+  const indent = depth ? ` style="padding-left:${depth * INDENT_PX}px"` : '';
   return `<tr class="${row.status}" title="${escape(`${row.name} ${count}`.trim())}">` +
-    `<td class="name${isSub ? ' sub' : ''}"><div>${escape(row.name)}</div></td>` +
+    `<td class="name${depth ? ' sub' : ''}"${indent}><div>${escape(row.name)}</div></td>` +
     `<td class="count">${count}</td><td>${value}</td><td>${time}</td></tr>` +
-    children.map((c) => rowHtml(c, now, true)).join('');
+    children.map((c) => rowHtml(c, now, depth + 1)).join('');
 }
 
 function cardHtml(card: Card, now: number): string {
@@ -68,7 +74,7 @@ function cardHtml(card: Card, now: number): string {
   const share = card.share === undefined ? '' : percent(card.share);
   const bar = card.share === undefined || card.state === 'finished' ? '' : `<progress max="1" value="${card.share}"></progress>`;
   const reason = card.state === 'holding' && card.reason ? `<div class="reason">${escape(card.reason)}</div>` : '';
-  const rows = card.state === 'finished' ? '' : card.steps.map((s) => rowHtml(s, now, false)).join('');
+  const rows = card.state === 'finished' ? '' : card.steps.map((s) => rowHtml(s, now, 0)).join('');
   return `<section class="${card.state}" title="${escape(card.title)}">` +
     `<header><h3>${escape(card.title)}</h3><span>${share}</span></header>` +
     `<div class="status">${status}</div>${reason}${bar}` +
