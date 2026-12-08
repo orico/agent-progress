@@ -83,12 +83,16 @@ function ownShare(step: Step): number | undefined {
   return step.count && step.count.total > 0 ? Math.min(step.count.done / step.count.total, 1) : undefined;
 }
 
-/** Share done of a step and every step that waits under it, each weighing the same. */
+/** Share done of a step and every step under it, each task weighing the same however deep it sits. */
+function tasksOf(step: Step): Step[] {
+  // A top step with nothing of its own is a stage, a heading; every step under it is a task, waiting ones too.
+  const own = ownShare(step) !== undefined || !step.children.length ? [step] : [];
+  return [...own, ...flatten(step.children)];
+}
+
 function subtreeShare(step: Step): number {
-  const own = ownShare(step);
-  if (!step.children.length) return own ?? 0;
-  const below = step.children.map(subtreeShare);
-  return own === undefined ? mean(below) : mean([own, ...below]);
+  const tasks = tasksOf(step);
+  return tasks.length ? mean(tasks.map((s) => ownShare(s) ?? 0)) : 0;
 }
 
 /**
@@ -97,7 +101,10 @@ function subtreeShare(step: Step): number {
  * one included, so a stage is not complete while anything under it is unfinished.
  */
 export function fraction(step: Step): number {
-  return ownShare(step) ?? (step.children.length ? mean(step.children.map(subtreeShare)) : 0);
+  return ownShare(step) ?? (step.children.length ? subtreeShare(step) : 0);
 }
 
-export const planFraction = (plan: Plan) => (plan.steps.length ? mean(plan.steps.map(fraction)) : 0);
+export const planFraction = (plan: Plan) => {
+  const tasks = plan.steps.flatMap(tasksOf);
+  return tasks.length ? mean(tasks.map((s) => ownShare(s) ?? 0)) : 0;
+};
