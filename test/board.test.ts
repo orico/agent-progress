@@ -214,3 +214,13 @@ describe('every task weighs the same', () => {
   });
 });
 
+describe('row colours', () => {
+  it('shows finished rows in green and only waiting rows dimmed', async () => {
+    const { pageHtml } = await import('../src/view/html');
+    const html = pageHtml('');
+    expect(html).toContain('tr.waiting{opacity:.55}');
+    expect(html).toContain('tr.done td{color:');
+    expect(html).not.toContain('tr.waiting,tr.done{opacity');
+  });
+});
+
