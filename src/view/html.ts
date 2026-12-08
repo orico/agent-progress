@@ -103,7 +103,8 @@ td{padding:1px 0 1px 5px;text-align:right;white-space:nowrap;vertical-align:top;
 td.name{padding-left:0;text-align:left;white-space:normal;width:100%;overflow-wrap:anywhere}
 td.sub{padding-left:8px}
 td.name div{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-tr.waiting,tr.done{opacity:.55}
+tr.waiting{opacity:.55}
+tr.done td{color:var(--vscode-testing-iconPassed,#3fb950)}
 .count{display:none} @media (min-width:${COUNT_COLUMN_MIN_PX}px){.count{display:table-cell}}`;
 
 export function pageHtml(body: string): string {
