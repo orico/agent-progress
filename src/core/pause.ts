@@ -1,4 +1,4 @@
-/** What the events say about waiting: who is held, and how long work actually ran. */
+/** What the events say about waiting: who is held, and what still runs. */
 import { Event, HoldSource } from './events';
 
 interface Hold { source: HoldSource; reason: string }
@@ -30,19 +30,3 @@ function step(state: Pause, event: Event): Pause {
 }
 
 export const pauseState = (events: Event[]): Pause => events.reduce(step, START);
-
-/** Milliseconds between `from` and `to` during which nothing was waiting on anyone. */
-export function activeMs(events: Event[], from: number, to: number): number {
-  let state = START;
-  let at = from;
-  let total = 0;
-  for (const event of events) {
-    if (event.t > to) break;
-    if (event.t > at) {
-      if (!state.paused) total += event.t - at;
-      at = event.t;
-    }
-    state = step(state, event);
-  }
-  return state.paused ? total : total + Math.max(to - at, 0);
-}

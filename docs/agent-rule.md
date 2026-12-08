@@ -10,4 +10,4 @@ The Agent Progress side bar shows every session's percent done, finish time and 
 | Before ending a turn because you need the user | `hold "what you need from them"` |
 | All the work is over | `finish` |
 
-Write titles and step names in plain English. Report real counts only. A subagent does not make its own plan; the session that started it reports.
+Only counted items give a percent inside a step and a finish time, so count whatever can be counted, or split a long step into subtasks. A job's first `count` should come as it starts. Write titles and step names in plain English. Report real counts only. A subagent does not make its own plan; the session that started it reports.

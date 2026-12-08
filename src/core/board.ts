@@ -8,7 +8,7 @@ import { buildPlan, fraction, leaves, Plan, planFraction, statusOf, Step } from 
 import { judge, State } from './state';
 import { loggedSessions, readEvents } from './store';
 
-export interface Row { name: string; status: Step['status']; share: number; count?: { done: number; total: number }; eta?: number; children: Row[] }
+export interface Row { name: string; status: Step['status']; share: number; count?: { done: number; total: number }; eta?: number; startedAt?: number; children: Row[] }
 export interface Card {
   id: string;
   project: string;
@@ -34,6 +34,7 @@ const row = (step: Step, now: number): Row => ({
   share: fraction(step),
   count: step.count && { done: step.count.done, total: step.count.total },
   eta: stepEta(step, now),
+  startedAt: step.startedAt,
   children: step.children.map((c) => row(c, now)),
 });
 
@@ -48,7 +49,7 @@ function etaBefore(events: Event[], plan: Plan, eta: Eta, then: number): number 
   const known = events.filter((e) => e.t <= then);
   const old = buildPlan(known);
   if (!old || !sameWork(old, plan)) return undefined;
-  const given = planEta(old, known, then);
+  const given = planEta(old, then);
   return given?.basis === eta.basis ? given.at : undefined;
 }
 
@@ -67,7 +68,7 @@ export function buildCard(id: string, events: Event[], live: LiveSession | undef
   const { state, reason } = judge({ live, plan, pause: pauseState(events), declaredFinished });
   const cwd = live?.cwd || signals.find((s) => s.cwd)?.cwd || '';
   const running = state === 'active';
-  const eta = running && plan ? planEta(plan, events, now) : undefined;
+  const eta = running && plan ? planEta(plan, now) : undefined;
 
   return {
     id,

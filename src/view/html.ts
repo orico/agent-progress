@@ -3,10 +3,9 @@ import { Card, Row } from '../core/board';
 
 const QUIET_MS = 15 * 60_000;
 const SAME_ETA_MS = 2 * 60_000;
-const ETA_PREFIX = { items: '', overall: '~', atLeast: '≥' };
+const ETA_PREFIX = { items: '', atLeast: '≥' };
 const ETA_MEANING = {
   items: 'from the pace of the items counted',
-  overall: 'rough: from the working time so far',
   atLeast: 'no sooner than the slowest counted step',
 };
 
@@ -34,15 +33,27 @@ function etaHtml(card: Card, now: number): string {
     `${ETA_PREFIX[card.eta.basis]}${clock(card.eta.at, now)}${drift}</span>`;
 }
 
+/**
+ * Percent and finish time where items are counted. A running step that counts nothing
+ * shows how long it has run instead: any percent for it would be made up.
+ */
+function progressCells(row: Row, now: number): [string, string] {
+  if (row.status === 'done') return ['✓', ''];
+  if (row.status === 'waiting') return ['', ''];
+  const measured = row.count !== undefined || row.children.length > 0 && row.share > 0;
+  if (measured) return [percent(row.share), row.eta ? clock(row.eta, now) : ''];
+  const running = row.startedAt === undefined || row.children.length ? '' : `${minutes(now - row.startedAt)}m`;
+  return ['…', running];
+}
+
 function rowHtml(row: Row, now: number, isSub: boolean): string {
   const count = row.count ? `${row.count.done}/${row.count.total}` : '';
-  const value = row.status === 'done' ? '✓' : row.status === 'running' ? percent(row.share) : '';
-  const eta = row.eta && row.status === 'running' ? clock(row.eta, now) : '';
+  const [value, time] = progressCells(row, now);
   // Subtasks of a finished stage are folded away.
   const children = row.status === 'done' ? [] : row.children;
   return `<tr class="${row.status}" title="${escape(`${row.name} ${count}`.trim())}">` +
     `<td class="name${isSub ? ' sub' : ''}"><div>${escape(row.name)}</div></td>` +
-    `<td class="count">${count}</td><td>${value}</td><td>${eta}</td></tr>` +
+    `<td class="count">${count}</td><td>${value}</td><td>${time}</td></tr>` +
     children.map((c) => rowHtml(c, now, true)).join('');
 }
 

@@ -7,7 +7,6 @@ import { buildCard, isShown, readBoard } from '../src/core/board';
 import { Event } from '../src/core/events';
 import { planEta, stepEta } from '../src/core/eta';
 import { LiveSession } from '../src/core/liveSessions';
-import { activeMs } from '../src/core/pause';
 import { buildPlan, planFraction } from '../src/core/plan';
 import { appendEvent, readEvents } from '../src/core/store';
 import { hookEvent } from '../src/hook';
@@ -44,45 +43,45 @@ describe('plan and percent', () => {
 });
 
 describe('finish time', () => {
-  const events = [cmd(0, 'plan', 'Job', 'Items'), cmd(0, 'start', '1'), cmd(10, 'count', '1', '25', '100')];
+  const items = [cmd(0, 'plan', 'Job', 'Items'), cmd(0, 'count', '1', '0', '100'), cmd(10, 'count', '1', '25', '100')];
 
   it('follows the measured item pace', () => {
-    expect(stepEta(buildPlan(events)!.steps[0], 10 * MIN)).toBe(40 * MIN);
-    expect(planEta(buildPlan(events)!, events, 10 * MIN)).toEqual({ at: 40 * MIN, basis: 'items' });
+    expect(stepEta(buildPlan(items)!.steps[0], 10 * MIN)).toBe(40 * MIN);
+    expect(planEta(buildPlan(items)!, 10 * MIN)).toEqual({ at: 40 * MIN, basis: 'items' });
   });
 
-  it('never finishes before its slowest counted step', () => {
-    const slow = [cmd(0, 'plan', 'Job', 'Done', 'Items', 'Later'), cmd(1, 'done', '1'), cmd(1, 'start', '2'),
-      cmd(11, 'count', '2', '1', '100')];
-    expect(planEta(buildPlan(slow)!, slow, 11 * MIN)).toEqual({ at: 1001 * MIN, basis: 'atLeast' });
+  it('assumes nothing about items done before the first report', () => {
+    const late = [cmd(0, 'plan', 'Job', 'Items'), cmd(5, 'start', '1'), cmd(6, 'count', '1', '98', '280')];
+    expect(planEta(buildPlan(late)!, 6 * MIN)).toBeUndefined();
+    expect(planEta(buildPlan([...late, cmd(16, 'count', '1', '108', '280')])!, 16 * MIN)!.at).toBe(188 * MIN);
   });
 
-  it('gives none before anything is measured', () => {
-    expect(planEta(buildPlan([plan])!, [plan], 5 * MIN)).toBeUndefined();
+  it('measures afresh when the total changes', () => {
+    const next = [...items, cmd(11, 'count', '1', '5', '500')];
+    expect(planEta(buildPlan(next)!, 11 * MIN)).toBeUndefined();
   });
 
-  it('leaves waiting time out of the working time', () => {
-    const paused = [plan, hook(5, 'PermissionRequest', { tool_name: 'Bash' }), hook(25, 'PostToolUse')];
-    expect(activeMs(paused, 0, 30 * MIN)).toBe(10 * MIN);
+  it('says "at least" when other work is not counted', () => {
+    const more = [cmd(0, 'plan', 'Job', 'Items', 'Later'), ...items.slice(1)];
+    expect(planEta(buildPlan(more)!, 10 * MIN)).toEqual({ at: 40 * MIN, basis: 'atLeast' });
+  });
+
+  it('gives none for steps that count nothing, however long they take', () => {
+    expect(planEta(buildPlan([plan, cmd(600, 'done', '1')])!, 600 * MIN)).toBeUndefined();
+  });
+
+  it('shows no percent for a running step that counts nothing', () => {
+    const card = buildCard('s', [plan, cmd(1, 'start', '1')], live('busy'), 4 * MIN)!;
+    expect(boardHtml([card], 4 * MIN)).toContain('<td>…</td><td>3m</td>');
   });
 });
 
 describe('finish time across changed plans', () => {
-  const card = (events: Event[], minute: number) => buildCard('s', events, live('busy'), minute * MIN)!;
-
-  it('starts the clock again for work under a new title', () => {
-    const built = buildPlan([plan, cmd(1, 'done', '1'), cmd(500, 'plan', 'Other job', 'Run', 'Save')])!;
-    expect(built.startedAt).toBe(500 * MIN);
-    expect(buildPlan([plan, cmd(500, 'plan', 'Job', 'Prepare', 'Ideas')])!.startedAt).toBe(0);
-  });
-
-  it('shows the change only against the same work reached the same way', () => {
-    const events = [cmd(0, 'plan', 'Job', 'A', 'B'), cmd(0, 'start', '1'), cmd(0, 'start', '2'),
-      cmd(10, 'count', '1', '10', '100'), cmd(10, 'count', '2', '20', '100')];
-    const same = card([...events, cmd(30, 'count', '1', '20', '100')], 30);
-    expect(same.etaBefore).toBeDefined();
-    const changed = card([...events, cmd(30, 'plan', 'Job', 'A', 'B', 'C')], 31);
-    expect(changed.etaBefore).toBeUndefined();
+  it('shows the change only against the same work', () => {
+    const events = [cmd(0, 'plan', 'Job', 'A'), cmd(0, 'count', '1', '0', '100'), cmd(10, 'count', '1', '10', '100')];
+    const card = (more: Event[], minute: number) => buildCard('s', [...events, ...more], live('busy'), minute * MIN)!;
+    expect(card([cmd(30, 'count', '1', '20', '100')], 30).etaBefore).toBeDefined();
+    expect(card([cmd(30, 'plan', 'Job', 'A', 'B')], 31).etaBefore).toBeUndefined();
   });
 });
 
