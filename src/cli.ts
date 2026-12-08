@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import { parseCommand } from './commands';
-import { buildPlan } from './core/plan';
+import { buildPlan, flatten } from './core/plan';
 import { appendEvent, readEvents } from './core/store';
 import { hookEvent, HookInput } from './hook';
 
@@ -22,8 +22,8 @@ function runCommand(args: string[]): void {
   const event = parseCommand(args, Date.now());
   if (event.kind === 'start' || event.kind === 'done' || event.kind === 'count') {
     const plan = buildPlan([...readEvents(sessionId), event]);
-    const ids = plan?.steps.flatMap((s) => [s.id, ...s.children.map((c) => c.id)]) ?? [];
-    if (!ids.includes(event.step)) throw new Error(`No step "${event.step}" in this session's plan.`);
+    const known = plan ? flatten(plan.steps).flatMap((s) => [s.id, s.name]) : [];
+    if (!known.includes(event.step)) throw new Error(`No step "${event.step}" in this session's plan.`);
   }
   appendEvent(sessionId, event);
   if (event.kind === 'plan') for (const s of event.steps) console.log(`${s.id}  ${s.name}`);
