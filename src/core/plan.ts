@@ -61,25 +61,43 @@ export function buildPlan(events: Event[]): Plan | undefined {
   return plan;
 }
 
-/** A stage's own mark, or else what its subtasks add up to. */
+/** The state of a step and everything waiting under it: done only when all of it is done. */
+function subtreeStatus(step: Step): Step['status'] {
+  const below = step.children.map(subtreeStatus);
+  const own = step.status;
+  if ((own === 'done' || (own === 'waiting' && below.length > 0)) && below.every((s) => s === 'done')) return 'done';
+  return own !== 'waiting' || below.some((s) => s !== 'waiting') ? 'running' : 'waiting';
+}
+
+/** A step's own mark; a stage with no mark of its own takes the state of everything under it. */
 export function statusOf(step: Step): Step['status'] {
   if (step.status !== 'waiting' || !step.children.length) return step.status;
-  const children = step.children.map(statusOf);
-  if (children.every((s) => s === 'done')) return 'done';
-  return children.some((s) => s !== 'waiting') ? 'running' : 'waiting';
+  return subtreeStatus(step);
 }
 
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 
+/** A step's own share, when it has one: 1 when done, else its count's share. */
+function ownShare(step: Step): number | undefined {
+  if (step.status === 'done') return 1;
+  return step.count && step.count.total > 0 ? Math.min(step.count.done / step.count.total, 1) : undefined;
+}
+
+/** Share done of a step and every step that waits under it, each weighing the same. */
+function subtreeShare(step: Step): number {
+  const own = ownShare(step);
+  if (!step.children.length) return own ?? 0;
+  const below = step.children.map(subtreeShare);
+  return own === undefined ? mean(below) : mean([own, ...below]);
+}
+
 /**
- * Share done, 0 to 1. A step that counts its own items is measured by them, even when the steps that wait for
- * it hang under it; a step without a count is the average of the steps under it.
+ * Share done, 0 to 1, shown on a step's row: its own work when it has a count or is finished, so a running task
+ * keeps its own percent; otherwise (a stage) the share of everything under it, steps waiting under a finished
+ * one included, so a stage is not complete while anything under it is unfinished.
  */
 export function fraction(step: Step): number {
-  if (step.status === 'done') return 1;
-  if (step.count && step.count.total > 0) return Math.min(step.count.done / step.count.total, 1);
-  if (step.children.length) return mean(step.children.map(fraction));
-  return 0;
+  return ownShare(step) ?? (step.children.length ? mean(step.children.map(subtreeShare)) : 0);
 }
 
 export const planFraction = (plan: Plan) => (plan.steps.length ? mean(plan.steps.map(fraction)) : 0);
