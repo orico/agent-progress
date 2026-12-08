@@ -2,7 +2,7 @@
 import { Event, PlanStep } from './core/events';
 
 export const USAGE = `progress plan "Title" "Stage" "> Subtask" "Stage" ...   (> marks a subtask of the step before it; >> one level deeper)
-progress start <step>            progress done <step>
+progress start <step>            progress done <step>     (<step>: its number, or its name)
 progress count <step> <done> <total>
 progress hold "what you need"    progress finish
 Add --session <id> outside a Claude Code session.`;

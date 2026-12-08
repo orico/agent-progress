@@ -35,7 +35,9 @@ function buildSteps(wanted: PlanStep[], previous: Step[]): Step[] {
 
 export function buildPlan(events: Event[]): Plan | undefined {
   let plan: Plan | undefined;
-  const find = (id: string) => plan && flatten(plan.steps).find((s) => s.id === id);
+  // A step is named by its number, or by its name, which stays the same when the plan is renumbered.
+  const find = (key: string) =>
+    plan && (flatten(plan.steps).find((s) => s.id === key) ?? flatten(plan.steps).find((s) => s.name === key));
   for (const event of events) {
     if (event.kind === 'plan') {
       plan = { title: event.title, steps: buildSteps(event.steps, plan?.steps ?? []) };
