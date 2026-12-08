@@ -1,23 +1,24 @@
 /** Parses the words an agent types into progress events. */
 import { Event, PlanStep } from './core/events';
 
-export const USAGE = `progress plan "Title" "Stage" "> Subtask" "Stage" ...   (> marks a subtask of the stage before it)
+export const USAGE = `progress plan "Title" "Stage" "> Subtask" "Stage" ...   (> marks a subtask of the step before it; >> one level deeper)
 progress start <step>            progress done <step>
 progress count <step> <done> <total>
 progress hold "what you need"    progress finish
 Add --session <id> outside a Claude Code session.`;
 
+/**
+ * Numbers the steps. Each leading ">" nests a step one level under the step above it, so a task can sit
+ * under the one that must finish before it starts: "A", "> a1", ">> a1x" give 1, 1.1, 1.1.1.
+ */
 export function numberSteps(names: string[]): PlanStep[] {
-  let stage = 0;
-  let sub = 0;
+  const path: number[] = [];
   return names.map((raw) => {
-    const isSub = raw.startsWith('>') && stage > 0;
-    if (isSub) sub += 1;
-    else {
-      stage += 1;
-      sub = 0;
-    }
-    return { id: isSub ? `${stage}.${sub}` : `${stage}`, name: raw.replace(/^>\s*/, '') };
+    const marks = (raw.match(/^>+/) ?? [''])[0].length;
+    const depth = Math.min(marks, path.length);
+    path.length = depth + 1;
+    path[depth] = (path[depth] ?? 0) + 1;
+    return { id: path.join('.'), name: raw.replace(/^>+\s*/, '') };
   });
 }
 

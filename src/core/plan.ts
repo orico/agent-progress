@@ -13,18 +13,22 @@ export interface Step {
 }
 export interface Plan { title: string; steps: Step[] }
 
-const flatten = (steps: Step[]): Step[] => steps.flatMap((s) => [s, ...flatten(s.children)]);
+export const flatten = (steps: Step[]): Step[] => steps.flatMap((s) => [s, ...flatten(s.children)]);
 export const leaves = (steps: Step[]): Step[] => flatten(steps).filter((s) => s.children.length === 0);
+/** The steps that measure work of their own: those that count items, and those with no steps under them. */
+export const measuredSteps = (steps: Step[]): Step[] => flatten(steps).filter((s) => s.count !== undefined || s.children.length === 0);
 
 /** A new plan keeps what was already recorded for steps with the same name. */
 function buildSteps(wanted: PlanStep[], previous: Step[]): Step[] {
   const known = new Map(flatten(previous).map((s) => [s.name, s]));
   const roots: Step[] = [];
+  const byId = new Map<string, Step>();
   for (const { id, name } of wanted) {
     const old = known.get(name);
     const step: Step = { status: 'waiting', ...old, id, name, children: [] };
-    const parent = id.includes('.') ? roots.find((r) => r.id === id.split('.')[0]) : undefined;
+    const parent = byId.get(id.split('.').slice(0, -1).join('.'));
     (parent ? parent.children : roots).push(step);
+    byId.set(id, step);
   }
   return roots;
 }
@@ -65,11 +69,15 @@ export function statusOf(step: Step): Step['status'] {
 
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 
-/** Share done, 0 to 1. Stages weigh the same, and so do the subtasks inside a stage. */
+/**
+ * Share done, 0 to 1. A step that counts its own items is measured by them, even when the steps that wait for
+ * it hang under it; a step without a count is the average of the steps under it.
+ */
 export function fraction(step: Step): number {
   if (step.status === 'done') return 1;
+  if (step.count && step.count.total > 0) return Math.min(step.count.done / step.count.total, 1);
   if (step.children.length) return mean(step.children.map(fraction));
-  return step.count && step.count.total > 0 ? Math.min(step.count.done / step.count.total, 1) : 0;
+  return 0;
 }
 
 export const planFraction = (plan: Plan) => (plan.steps.length ? mean(plan.steps.map(fraction)) : 0);

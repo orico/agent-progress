@@ -7,7 +7,7 @@ import { buildCard, isShown, readBoard } from '../src/core/board';
 import { Event } from '../src/core/events';
 import { planEta, stepEta } from '../src/core/eta';
 import { LiveSession } from '../src/core/liveSessions';
-import { buildPlan, planFraction } from '../src/core/plan';
+import { buildPlan, fraction, planFraction } from '../src/core/plan';
 import { appendEvent, readEvents } from '../src/core/store';
 import { hookEvent } from '../src/hook';
 import { boardHtml } from '../src/view/html';
@@ -157,3 +157,21 @@ describe('logs on disk', () => {
     expect(() => appendEvent('../x', cmd(0, 'finish'))).toThrow();
   });
 });
+
+describe('steps nested under the step they wait for', () => {
+  it('numbers any depth', () => {
+    expect(numberSteps(['A', '> a1', '>> a1x', '>>> a1xy', '> a2', 'B']).map((s) => s.id)).toEqual([
+      '1', '1.1', '1.1.1', '1.1.1.1', '1.2', '2',
+    ]);
+  });
+  it('lets a step with its own count be measured by it, not by the steps under it', () => {
+    const t = 1_000_000;
+    const events = [
+      parseCommand(['plan', 'T', 'L6h', '> L6i'], t),
+      parseCommand(['count', '1', '300', '900'], t + 1),
+    ];
+    const plan = buildPlan(events);
+    expect(plan && fraction(plan.steps[0])).toBeCloseTo(1 / 3);
+  });
+});
+

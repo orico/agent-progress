@@ -2,7 +2,7 @@
  * When the work should finish, from the pace of the items counted and nothing else.
  * Time spent on uncounted steps says nothing about how long the others will take.
  */
-import { leaves, Plan, Step } from './plan';
+import { measuredSteps, Plan, Step } from './plan';
 
 /** `atLeast`: other work is left that nothing measures. */
 export interface Eta { at: number; basis: 'items' | 'atLeast' }
@@ -22,7 +22,7 @@ export function stepEta(step: Step, now: number): number | undefined {
 
 /** The whole finishes no sooner than its slowest counted step. */
 export function planEta(plan: Plan, now: number): Eta | undefined {
-  const left = leaves(plan.steps).filter((s) => s.status !== 'done');
+  const left = measuredSteps(plan.steps).filter((s) => s.status !== 'done');
   const measured = left.flatMap((s) => stepEta(s, now) ?? []);
   if (!measured.length) return undefined;
   return { at: Math.max(...measured), basis: measured.length === left.length ? 'items' : 'atLeast' };
