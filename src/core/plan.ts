@@ -11,7 +11,7 @@ export interface Step {
   count?: Count;
   children: Step[];
 }
-export interface Plan { title: string; startedAt: number; steps: Step[] }
+export interface Plan { title: string; steps: Step[] }
 
 const flatten = (steps: Step[]): Step[] => steps.flatMap((s) => [s, ...flatten(s.children)]);
 export const leaves = (steps: Step[]): Step[] => flatten(steps).filter((s) => s.children.length === 0);
@@ -34,12 +34,7 @@ export function buildPlan(events: Event[]): Plan | undefined {
   const find = (id: string) => plan && flatten(plan.steps).find((s) => s.id === id);
   for (const event of events) {
     if (event.kind === 'plan') {
-      plan = {
-        title: event.title,
-        // A new title is new work: its clock starts now, not at the session's first plan.
-        startedAt: plan?.title === event.title ? plan.startedAt : event.t,
-        steps: buildSteps(event.steps, plan?.steps ?? []),
-      };
+      plan = { title: event.title, steps: buildSteps(event.steps, plan?.steps ?? []) };
       continue;
     }
     if (event.kind !== 'start' && event.kind !== 'done' && event.kind !== 'count') continue;
@@ -48,11 +43,10 @@ export function buildPlan(events: Event[]): Plan | undefined {
     step.startedAt ??= event.t;
     if (event.kind === 'count') {
       const { done, total } = event;
-      step.count = {
-        done, total, last: event.t,
-        since: step.count?.since ?? (step.startedAt < event.t ? step.startedAt : event.t),
-        first: step.count?.first ?? (step.startedAt < event.t ? 0 : done),
-      };
+      const old = step.count;
+      // The pace is measured between reports. A new total, or fewer done, is a new run of items.
+      const same = old !== undefined && old.total === total && done >= old.done;
+      step.count = { done, total, last: event.t, since: same ? old.since : event.t, first: same ? old.first : done };
     }
     const complete = event.kind === 'done' || (event.kind === 'count' && event.done >= event.total);
     step.status = complete ? 'done' : 'running';

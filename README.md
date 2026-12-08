@@ -46,8 +46,9 @@ To remove it, uninstall the extension and take the `progress.js` hooks and the r
 |---|---|
 | Percent | Stages weigh the same, as do the subtasks inside a stage |
 | `14:07` | Finish time from the pace of the items counted |
-| `~14:07` | Rough: from the working time so far, with waiting left out |
-| `≥14:07` | No sooner than the slowest counted step |
+| `≥14:07` | No sooner than this: other work is left that nothing counts |
+| `…` and `3m` | A running step with nothing counted: how long it has run |
+| no time | Nothing is counted, so there is no honest finish time to give |
 | `+15m` | The finish time moved this much in the last 15 minutes |
 | `104/742` | Items done; on hover when the side bar is narrow |
 
