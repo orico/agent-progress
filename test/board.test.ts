@@ -156,15 +156,16 @@ describe('board', () => {
     expect(buildCard('s', events, live('idle'), 1 * MIN)!.title).toBe('fix it');
   });
 
-  it('puts finished sessions in a folded archive above the work still going', () => {
+  it('puts finished sessions in their own tab, folded to their titles', () => {
     const done = buildCard('done', [plan, cmd(1, 'finish')], live('idle'), 2 * MIN)!;
     const going = buildCard('going', [plan], live('busy'), 2 * MIN)!;
     const html = boardHtml([going, done], 2 * MIN);
-    expect(html.indexOf('<details class="archive"')).toBe(0);
-    expect(html).toContain('Archive · 1 finished');
-    expect(html).toMatch(/<details class="finished" data-key="done"[^>]*><summary>.*<\/summary><table>/);
-    expect(html.indexOf('<section class="active"')).toBeGreaterThan(html.indexOf('</details>'));
-    expect(boardHtml([going], 2 * MIN)).not.toContain('Archive');
+    expect(html).toContain('<button data-tab="going">Going · 1</button><button data-tab="finished">Finished · 1</button>');
+    const panel = (key: string) => html.match(new RegExp(`<div class="panel" data-panel="${key}">(.*?)</div>(?=<div class="panel"|$)`))![1];
+    expect(panel('going')).toContain('<section class="active"');
+    expect(panel('going')).not.toContain('data-key="done"');
+    expect(panel('finished')).toMatch(/^<details class="finished" data-key="done"[^>]*><summary>.*<\/summary><table>/);
+    expect(boardHtml([going], 2 * MIN)).toContain('Nothing finished lately.');
   });
 
   it('escapes text before drawing it', () => {
@@ -265,8 +266,8 @@ describe('row colours', () => {
 });
 
 
-describe('folded sections', () => {
-  it('lets only its own script run, the one that keeps folded sections open', async () => {
+describe('tabs and folded cards', () => {
+  it('lets only its own script run, the one that keeps the chosen tab and open cards', async () => {
     const { createHash } = await import('crypto');
     const { pageHtml } = await import('../src/view/html');
     const html = pageHtml('');
