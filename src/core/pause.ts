@@ -1,5 +1,5 @@
 /** What the events say about waiting: who is held, and what still runs. */
-import { Event, HoldSource } from './events';
+import { Event, HoldSource, isTypedPrompt } from './events';
 
 interface Hold { source: HoldSource; reason: string }
 export interface Pause { hold?: Hold; paused: boolean; background: number }
@@ -15,7 +15,7 @@ function step(state: Pause, event: Event): Pause {
     case 'count':
       return { ...state, hold: undefined, paused: false };
     case 'signal':
-      if (event.signal === 'prompt') return { ...START };
+      if (isTypedPrompt(event)) return { ...START };
       if (event.signal === 'session_end') return { ...state, paused: true, background: 0 };
       if (event.signal === 'turn_end') {
         const background = event.background ?? 0;
