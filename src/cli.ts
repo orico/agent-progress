@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import { parseCommand } from './commands';
+import { namesStep } from './core/events';
 import { buildPlan, flatten } from './core/plan';
 import { appendEvent, readEvents } from './core/store';
 import { hookEvent, HookInput } from './hook';
@@ -20,7 +21,7 @@ function runCommand(args: string[]): void {
   const sessionId = flag >= 0 ? args.splice(flag, 2)[1] : process.env.CLAUDE_CODE_SESSION_ID;
   if (!sessionId) throw new Error('No session id: pass --session <id>.');
   const event = parseCommand(args, Date.now());
-  if (event.kind === 'start' || event.kind === 'done' || event.kind === 'count') {
+  if (namesStep(event)) {
     const plan = buildPlan([...readEvents(sessionId), event]);
     const known = plan ? flatten(plan.steps).flatMap((s) => [s.id, s.name]) : [];
     if (!known.includes(event.step)) throw new Error(`No step "${event.step}" in this session's plan.`);

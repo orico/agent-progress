@@ -61,8 +61,13 @@ To remove it, uninstall the extension and take the `progress.js` hooks and the r
 | Percent | Stages weigh the same, as do the subtasks inside a stage |
 | `14:07` | Finish time from the pace of the items counted |
 | `≥14:07` | No sooner than this: other work is left that nothing counts |
-| `…` and `3m` | A running step with nothing counted: how long it has run |
-| no time | Nothing is counted, so there is no honest finish time to give |
+| `~20m` | A waiting step: how long the agent expects it to take (`"Train ~20m"` in the plan, or `progress estimate 2 20m`) |
+| `~14:07` | Finish time from the agent's estimate; steps run one after another, so a waiting step starts when the one before it ends. A measured pace replaces it as soon as there is one |
+| `…` and `3m` | A running step with nothing counted and no estimate: how long it has run |
+| no time | Neither counted nor estimated, so there is no finish time to give |
+| Total | The last line of a card: time left and finish time of the whole plan, for active and holding sessions |
+| Top row | CPU, memory, disk and graphics chip in use, and macOS's heat warning level (degrees need administrator rights). Yellow from 70%, red from 90% |
+| Tabs | Going (active, holding, stopped), Finished (last 5 hours), Archive (up to 7 days). Click a card's title to fold or open it |
 | `+15m` | The finish time moved this much in the last 15 minutes |
 | `104/742` | Items done; on hover when the side bar is narrow |
 
