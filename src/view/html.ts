@@ -111,14 +111,16 @@ function currentStep(rows: Row[]): Row | undefined {
 
 /**
  * One session, folded or open. Its title line is the summary that a click folds and opens. Folded,
- * it keeps the title, the progress bar and the step being worked on; open, it shows everything.
+ * it keeps the title, the progress bar, the step being worked on with its count, percent and
+ * finish time, and the Total line; open, it shows everything.
  * `key` names the card in the remembered open or folded state; `open` is how it starts.
  */
 function foldableHtml(card: Card, now: number, key: string, open: boolean): string {
   const bar = card.share === undefined || card.state === 'finished' ? '' : `<progress max="1" value="${card.share}"></progress>`;
   const reason = card.state === 'holding' && card.reason ? `<div class="reason">${escape(card.reason)}</div>` : '';
   const current = card.state === 'finished' ? undefined : currentStep(card.steps);
-  const currentLine = current ? `<div class="current">${escape(current.name)}</div>` : '';
+  const folded = (current ? rowHtml({ ...current, children: [] }, now, 0) : '') + (card.total ? totalHtml(card.total, now) : '');
+  const currentLine = folded ? `<table class="current">${folded}</table>` : '';
   return `<details class="card ${card.state}" data-key="${escape(key)}"${open ? ' open' : ''} title="${escape(card.title)}">` +
     `<summary>${headHtml(card, now)}${reason}${bar}${currentLine}</summary>${stepsHtml(card, now)}</details>`;
 }
@@ -234,8 +236,9 @@ div.machine progress{height:2px;margin:2px 0 0;accent-color:var(--c)}
 tr.total td{font-weight:600;border-top:2px solid var(--vscode-widget-border,#8883)}
 summary{cursor:pointer;list-style:none} summary::-webkit-details-marker{display:none}
 details.card:not([open]) .status,details.card:not([open]) .reason{display:none}
-.current{display:none;font-weight:600} details.card:not([open]) .current{display:block}
-body.vscode-dark .current,body.vscode-high-contrast .current{color:#fff}
+table.current{display:none} details.card:not([open]) table.current{display:table}
+table.current tr:not(.total) td{font-weight:600}
+body.vscode-dark table.current tr:not(.total) td,body.vscode-high-contrast table.current tr:not(.total) td{color:#fff}
 nav.tabs{display:flex;gap:2px;margin:0 0 8px;border-bottom:1px solid var(--vscode-widget-border,#8883)}
 input.tab{display:none}
 nav.tabs label{flex:1;padding:3px 0;text-align:center;border-bottom:2px solid transparent;font-weight:600;opacity:.6;cursor:pointer;user-select:none}

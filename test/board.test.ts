@@ -358,10 +358,12 @@ describe('estimates', () => {
     expect(html).toMatch(/<tr class="total"[^>]*><td class="name"><div>Total<\/div><\/td><td class="count"><\/td><td>~1h 15m<\/td>/);
   });
 
-  it('folds a card in Going to its title, bar and the step being worked on', () => {
-    const card = buildCard('s', [plan, cmd(1, 'done', '1'), cmd(2, 'start', '2.2')], live('busy'), 3 * MIN)!;
-    const html = boardHtml([on('going', card)], 3 * MIN);
-    expect(html).toMatch(/<summary><header>.*<progress[^>]*><\/progress><div class="current">second<\/div><\/summary><table>/);
+  it('folds a card in Going to its title, bar, the step being worked on with its times, and the total', () => {
+    const events = [planned, cmd(0, 'done', '1'), cmd(0, 'count', '2.1', '0', '10'), cmd(2, 'count', '2.1', '4', '10')];
+    const html = boardHtml([on('going', buildCard('s', events, live('busy'), 2 * MIN)!)], 2 * MIN);
+    const folded = html.match(/<progress[^>]*><\/progress><table class="current">(.*?)<\/table><\/summary>/)![1];
+    expect(folded).toContain('<div>fold one</div></td><td class="count">4/10</td><td>40%</td>');
+    expect(folded).toContain(`<td>${clock(5 * MIN, 2 * MIN)}</td></tr><tr class="total"`);
   });
 
   it('draws no total for a finished or closed session', () => {
