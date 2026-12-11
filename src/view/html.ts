@@ -4,8 +4,6 @@ import { Card, Row } from '../core/board';
 
 const QUIET_MS = 15 * 60_000;
 const SAME_ETA_MS = 2 * 60_000;
-/** The remembered name of the folded section holding finished sessions. */
-const ARCHIVE_KEY = 'archive';
 const ETA_PREFIX = { items: '', atLeast: '≥' };
 const ETA_MEANING = {
   items: 'from the pace of the items counted',
@@ -66,7 +64,7 @@ function rowHtml(row: Row, now: number, depth: number): string {
     children.map((c) => rowHtml(c, now, depth + 1)).join('');
 }
 
-/** The card's title line and status line, shared by open and archived cards. */
+/** The card's title line and status line, shared by cards in both tabs. */
 function headHtml(card: Card, now: number): string {
   const quiet = card.state === 'active' && now - card.lastNews > QUIET_MS;
   const status = [
@@ -93,41 +91,58 @@ function cardHtml(card: Card, now: number): string {
 }
 
 /** A finished session: folded to its title, opens to show its steps. */
-const archivedHtml = (card: Card, now: number) =>
+const finishedCardHtml = (card: Card, now: number) =>
   `<details class="${card.state}" data-key="${escape(card.id)}" title="${escape(card.title)}">` +
   `<summary>${headHtml(card, now)}</summary>${stepsHtml(card, now)}</details>`;
 
-/** Every finished session in one folded section at the top, so the rest of the board is work still going. */
-function archiveHtml(finished: Card[], now: number): string {
-  if (!finished.length) return '';
-  return `<details class="archive" data-key="${ARCHIVE_KEY}"><summary>Archive · ${finished.length} finished</summary>` +
-    finished.map((c) => archivedHtml(c, now)).join('') + `</details>`;
-}
+/** The two tabs: sessions still going (holding, active or stopped), and finished ones. */
+const TABS = [
+  { key: 'going', label: 'Going', empty: 'Nothing running.', draw: cardHtml },
+  { key: 'finished', label: 'Finished', empty: 'Nothing finished lately.', draw: finishedCardHtml },
+] as const;
+const DEFAULT_TAB = TABS[0].key;
+const tabOf = (card: Card) => (card.state === 'finished' ? 'finished' : 'going');
 
 export function boardHtml(cards: Card[], now: number): string {
   if (!cards.length) return '<p>No sessions.</p>';
-  const going = cards.filter((c) => c.state !== 'finished');
-  return archiveHtml(cards.filter((c) => c.state === 'finished'), now) +
-    (going.length ? going.map((c) => cardHtml(c, now)).join('') : '<p>Nothing running.</p>');
+  const groups = TABS.map((tab) => ({ ...tab, cards: cards.filter((c) => tabOf(c) === tab.key) }));
+  const bar = groups.map((g) => `<button data-tab="${g.key}">${g.label} · ${g.cards.length}</button>`).join('');
+  const panels = groups.map((g) => `<div class="panel" data-panel="${g.key}">` +
+    (g.cards.length ? g.cards.map((c) => g.draw(c, now)).join('') : `<p>${g.empty}</p>`) + `</div>`).join('');
+  return `<nav class="tabs">${bar}</nav>${panels}`;
 }
 
 /**
- * The page is written again whenever it changes, which would fold every section shut. This
- * remembers which ones the person opened, in the panel's own saved state, and opens them again.
+ * The page is written again whenever it changes, which would reset the chosen tab and fold every
+ * finished card shut. This keeps both in the panel's own saved state and puts them back.
  */
-const REMEMBER_OPEN = `(() => {
+const KEEP_CHOICES = `(() => {
   if (typeof acquireVsCodeApi !== 'function') return;
   const vscode = acquireVsCodeApi();
-  const open = new Set((vscode.getState() || {}).open || []);
-  for (const section of document.querySelectorAll('details[data-key]')) {
-    section.open = open.has(section.dataset.key);
-    section.addEventListener('toggle', () => {
-      if (section.open) open.add(section.dataset.key); else open.delete(section.dataset.key);
-      vscode.setState({ open: [...open] });
+  const saved = vscode.getState() || {};
+  const open = new Set(saved.open || []);
+  const save = () => vscode.setState({ tab: document.body.dataset.tab, open: [...open] });
+  document.body.dataset.tab = saved.tab || '${DEFAULT_TAB}';
+  for (const button of document.querySelectorAll('button[data-tab]')) {
+    button.addEventListener('click', () => { document.body.dataset.tab = button.dataset.tab; save(); });
+  }
+  for (const card of document.querySelectorAll('details[data-key]')) {
+    card.open = open.has(card.dataset.key);
+    card.addEventListener('toggle', () => {
+      if (card.open) open.add(card.dataset.key); else open.delete(card.dataset.key);
+      save();
     });
   }
 })();`;
-const REMEMBER_OPEN_HASH = createHash('sha256').update(REMEMBER_OPEN).digest('base64');
+const KEEP_CHOICES_HASH = createHash('sha256').update(KEEP_CHOICES).digest('base64');
+
+/** Shows the chosen tab's panel and marks its button; the first tab when nothing is chosen yet. */
+const TAB_STYLE = TABS.map(({ key }) => {
+  const chosen = [`body[data-tab="${key}"]`, ...(key === DEFAULT_TAB ? ['body:not([data-tab])'] : [])];
+  const rule = (part: string) => chosen.map((body) => `${body} ${part}`).join(',');
+  return `${rule(`.panel[data-panel="${key}"]`)}{display:block}` +
+    `${rule(`button[data-tab="${key}"]`)}{opacity:1;border-bottom-color:var(--vscode-focusBorder)}`;
+}).join('\n');
 
 /** Below this width the item counts move to the row's tooltip. */
 const COUNT_COLUMN_MIN_PX = 260;
@@ -150,14 +165,15 @@ td.name div{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2
 tr.waiting{opacity:.55}
 tr.done td{color:var(--vscode-testing-iconPassed,#3fb950)}
 summary{cursor:pointer;list-style:none} summary::-webkit-details-marker{display:none}
-details.archive{margin:0 0 10px;padding-bottom:4px;border-bottom:1px solid var(--vscode-widget-border,#8883)}
-details.archive>summary{font-weight:600;opacity:.85}
-details.archive>summary::before{content:'▸ '} details.archive[open]>summary::before{content:'▾ '}
-details.finished{border-left:3px solid var(--c);padding:0 0 0 5px;margin:6px 0 0}
+details.finished{border-left:3px solid var(--c);padding:0 0 0 5px;margin:0 0 8px}
+nav.tabs{display:flex;gap:2px;margin:0 0 8px;border-bottom:1px solid var(--vscode-widget-border,#8883)}
+nav.tabs button{flex:1;padding:3px 0;background:none;border:0;border-bottom:2px solid transparent;color:inherit;font:inherit;font-weight:600;opacity:.6;cursor:pointer}
+.panel{display:none}
+${TAB_STYLE}
 .count{display:none} @media (min-width:${COUNT_COLUMN_MIN_PX}px){.count{display:table-cell}}`;
 
 export function pageHtml(body: string): string {
   return `<!DOCTYPE html><html><head><meta charset="utf-8">` +
-    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${REMEMBER_OPEN_HASH}'">` +
-    `<style>${STYLE}</style></head><body>${body}<script>${REMEMBER_OPEN}</script></body></html>`;
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${KEEP_CHOICES_HASH}'">` +
+    `<style>${STYLE}</style></head><body>${body}<script>${KEEP_CHOICES}</script></body></html>`;
 }
