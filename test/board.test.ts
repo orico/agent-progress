@@ -110,7 +110,26 @@ describe('state', () => {
 
   it('is stopped when the session closed with work left', () => {
     expect(state([plan])).toBe('stopped');
-    expect(state([])).toBe('finished');
+    expect(state([plan, cmd(1, 'finish')])).toBe('finished');
+  });
+
+  it('stays finished when a background job or another agent wakes the session', () => {
+    const finished = [plan, cmd(1, 'finish'), hook(2, 'Stop')];
+    for (const prompt of ['<task-notification><task-id>b1</task-id>', '<agent-message from="x">hi']) {
+      const woken = [...finished, hook(3, 'UserPromptSubmit', { prompt }), hook(4, 'Stop')];
+      expect(state(woken, live('idle'))).toBe('finished');
+    }
+  });
+
+  it('wakes a finished plan only when you type a prompt', () => {
+    const asked = [plan, cmd(1, 'finish'), hook(2, 'UserPromptSubmit', { prompt: 'one more thing' }), hook(3, 'Stop')];
+    expect(state(asked, live('idle'))).toBe('holding');
+  });
+
+  it("keeps the agent's hold through an automatic wake-up", () => {
+    const held = [plan, cmd(1, 'hold', 'approve it'), hook(2, 'Stop'),
+      hook(3, 'UserPromptSubmit', { prompt: '<task-notification>done' }), hook(4, 'Stop')];
+    expect(state(held, live('idle'))).toBe('holding');
   });
 });
 
@@ -125,6 +144,27 @@ describe('board', () => {
 
   it('hides scripted one-off calls that report no plan', () => {
     expect(buildCard('s', [], { ...live('busy'), entrypoint: 'sdk-cli' }, 0)).toBeUndefined();
+  });
+
+  it('leaves out a closed session in which nothing was asked', () => {
+    expect(buildCard('s', [hook(0, 'SessionEnd')], undefined, 0)).toBeUndefined();
+    expect(buildCard('s', [hook(0, 'UserPromptSubmit', { prompt: '<task-notification>' })], undefined, 0)).toBeUndefined();
+  });
+
+  it('titles a card by the last prompt you typed, not by a wake-up', () => {
+    const events = [hook(0, 'UserPromptSubmit', { prompt: 'fix it' }), hook(1, 'UserPromptSubmit', { prompt: '<task-notification>' })];
+    expect(buildCard('s', events, live('idle'), 1 * MIN)!.title).toBe('fix it');
+  });
+
+  it('puts finished sessions in a folded archive above the work still going', () => {
+    const done = buildCard('done', [plan, cmd(1, 'finish')], live('idle'), 2 * MIN)!;
+    const going = buildCard('going', [plan], live('busy'), 2 * MIN)!;
+    const html = boardHtml([going, done], 2 * MIN);
+    expect(html.indexOf('<details class="archive"')).toBe(0);
+    expect(html).toContain('Archive · 1 finished');
+    expect(html).toMatch(/<details class="finished" data-key="done"[^>]*><summary>.*<\/summary><table>/);
+    expect(html.indexOf('<section class="active"')).toBeGreaterThan(html.indexOf('</details>'));
+    expect(boardHtml([going], 2 * MIN)).not.toContain('Archive');
   });
 
   it('escapes text before drawing it', () => {
@@ -224,3 +264,15 @@ describe('row colours', () => {
   });
 });
 
+
+describe('folded sections', () => {
+  it('lets only its own script run, the one that keeps folded sections open', async () => {
+    const { createHash } = await import('crypto');
+    const { pageHtml } = await import('../src/view/html');
+    const html = pageHtml('');
+    const script = html.match(/<script>([\s\S]*)<\/script>/)![1];
+    const hash = createHash('sha256').update(script).digest('base64');
+    expect(html).toContain(`script-src 'sha256-${hash}'`);
+    expect(script).toContain('setState');
+  });
+});

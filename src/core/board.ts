@@ -1,6 +1,6 @@
 /** Everything the side bar shows, computed from the logs and the open sessions. */
 import * as path from 'path';
-import { Event } from './events';
+import { Event, isTypedPrompt } from './events';
 import { Eta, planEta, stepEta } from './eta';
 import { LiveSession, readLiveSessions } from './liveSessions';
 import { pauseState } from './pause';
@@ -60,10 +60,12 @@ export function buildCard(id: string, events: Event[], live: LiveSession | undef
   // Scripted one-off model calls are not work anyone watches, unless they report a plan.
   if (!plan && entrypoint === ONE_SHOT_ENTRYPOINT) return undefined;
 
-  const lastPrompt = [...signals].reverse().find((s) => s.prompt)?.prompt;
+  const lastPrompt = [...signals].reverse().find(isTypedPrompt)?.prompt;
+  // A session that was opened and closed without anything asked of it is nothing to show.
+  if (!plan && !lastPrompt && !live) return undefined;
   const declaredFinished = events.reduce((done, e) => {
     if (e.kind === 'finish') return true;
-    return e.kind === 'plan' || (e.kind === 'signal' && e.signal === 'prompt') ? false : done;
+    return e.kind === 'plan' || isTypedPrompt(e) ? false : done;
   }, false);
   const { state, reason } = judge({ live, plan, pause: pauseState(events), declaredFinished });
   const cwd = live?.cwd || signals.find((s) => s.cwd)?.cwd || '';

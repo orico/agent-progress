@@ -37,6 +37,8 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('agentProgress.board', {
       resolveWebviewView(view) {
+        // Only the board's own script, which keeps folded sections open across redraws.
+        view.webview.options = { enableScripts: true };
         render(view, sources);
         const timer = setInterval(() => view.visible && render(view, sources), REFRESH_MS);
         view.onDidChangeVisibility(() => view.visible && render(view, sources));
