@@ -5,6 +5,7 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { BOARD_FILE, BoardModule, isBoardModule } from './boardModule';
+import { keepFrom } from './core/keep';
 import { progressHome } from './core/paths';
 import { firstLoadable, hotLoader } from './hotModule';
 
@@ -18,10 +19,7 @@ function boardSources(context: vscode.ExtensionContext): Array<() => BoardModule
 
 function render(view: vscode.WebviewView, sources: Array<() => BoardModule>): void {
   const config = vscode.workspace.getConfiguration('agentProgress');
-  const keep = {
-    finishedMs: config.get('keepFinishedMinutes', 30) * 60_000,
-    stoppedMs: config.get('keepStoppedHours', 24) * 3_600_000,
-  };
+  const keep = keepFrom((name, fallback) => config.get(name, fallback));
   let html: string;
   try {
     html = firstLoadable(sources).renderPage(keep, Date.now());
@@ -37,7 +35,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('agentProgress.board', {
       resolveWebviewView(view) {
-        // Only the board's own script, which keeps folded sections open across redraws.
+        // Only the board's own script, which keeps the chosen tab and open cards across redraws.
         view.webview.options = { enableScripts: true };
         render(view, sources);
         const timer = setInterval(() => view.visible && render(view, sources), REFRESH_MS);

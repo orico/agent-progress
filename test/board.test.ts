@@ -3,7 +3,8 @@ import * as os from 'os';
 import * as path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { numberSteps, parseCommand } from '../src/commands';
-import { buildCard, isShown, readBoard } from '../src/core/board';
+import { buildCard, Card, readBoard, Shelf, shelfOf } from '../src/core/board';
+import { KEEP_DEFAULTS, keepFrom } from '../src/core/keep';
 import { Event } from '../src/core/events';
 import { planEta, stepEta } from '../src/core/eta';
 import { LiveSession } from '../src/core/liveSessions';
@@ -20,6 +21,7 @@ const live = (status: LiveSession['status']): LiveSession =>
   ({ sessionId: 's', cwd: '/x/demo', name: 'demo-1', entrypoint: 'claude-vscode', status, statusAt: 0 });
 const plan = cmd(0, 'plan', 'Job', 'Prepare', 'Ideas', '> first', '> second');
 const state = (events: Event[], session?: LiveSession) => buildCard('s', events, session, 60 * MIN)!.state;
+const on = (shelf: Shelf, card: Card) => ({ ...card, shelf });
 
 describe('plan and percent', () => {
   it('numbers stages and subtasks', () => {
@@ -72,7 +74,7 @@ describe('finish time', () => {
 
   it('shows no percent for a running step that counts nothing', () => {
     const card = buildCard('s', [plan, cmd(1, 'start', '1')], live('busy'), 4 * MIN)!;
-    expect(boardHtml([card], 4 * MIN)).toContain('<td>…</td><td>3m</td>');
+    expect(boardHtml([on('going', card)], 4 * MIN)).toContain('<td>…</td><td>3m</td>');
   });
 });
 
@@ -134,12 +136,30 @@ describe('state', () => {
 });
 
 describe('board', () => {
-  const keep = { finishedMs: 30 * MIN, stoppedMs: 60 * MIN };
+  const keep = { finishedMs: 30 * MIN, stoppedMs: 60 * MIN, archivedMs: 90 * MIN };
 
-  it('clears finished sessions after the keep time', () => {
+  it('moves a finished session from Finished to Archive, then off the board', () => {
     const card = buildCard('s', [], live('idle'), 0)!;
-    expect(isShown(card, keep, 30 * MIN)).toBe(true);
-    expect(isShown(card, keep, 31 * MIN)).toBe(false);
+    expect([30, 31, 90, 91].map((m) => shelfOf(card, keep, m * MIN))).toEqual(['finished', 'archive', 'archive', undefined]);
+  });
+
+  it('keeps a stopped session under Going until its keep time ends', () => {
+    const card = buildCard('s', [plan], undefined, 0)!;
+    expect([60, 61].map((m) => shelfOf(card, keep, m * MIN))).toEqual(['going', undefined]);
+  });
+
+  it('archives for the default time when an older extension gives no archive time', () => {
+    const card = buildCard('s', [], live('idle'), 0)!;
+    const days = KEEP_DEFAULTS.keepArchivedDays * 24 * 60 * MIN;
+    expect(shelfOf(card, { finishedMs: 0, stoppedMs: 0 }, days)).toBe('archive');
+    expect(shelfOf(card, { finishedMs: 0, stoppedMs: 0 }, days + 1)).toBeUndefined();
+  });
+
+  it('keeps finished sessions 5 hours, and the settings list the same defaults', () => {
+    expect(keepFrom((_name, fallback) => fallback).finishedMs).toBe(5 * 60 * MIN);
+    const settings = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'))
+      .contributes.configuration.properties;
+    for (const [name, value] of Object.entries(KEEP_DEFAULTS)) expect(settings[`agentProgress.${name}`].default).toBe(value);
   });
 
   it('hides scripted one-off calls that report no plan', () => {
@@ -156,21 +176,30 @@ describe('board', () => {
     expect(buildCard('s', events, live('idle'), 1 * MIN)!.title).toBe('fix it');
   });
 
-  it('puts finished sessions in their own tab, folded to their titles', () => {
-    const done = buildCard('done', [plan, cmd(1, 'finish')], live('idle'), 2 * MIN)!;
-    const going = buildCard('going', [plan], live('busy'), 2 * MIN)!;
-    const html = boardHtml([going, done], 2 * MIN);
-    expect(html).toContain('<button data-tab="going">Going · 1</button><button data-tab="finished">Finished · 1</button>');
+  it('draws three tabs that switch without a script, Going checked first', () => {
+    const done = on('finished', buildCard('done', [plan, cmd(1, 'finish')], live('idle'), 2 * MIN)!);
+    const old = on('archive', buildCard('old', [plan, cmd(1, 'finish')], live('idle'), 2 * MIN)!);
+    const going = on('going', buildCard('going', [plan], live('busy'), 2 * MIN)!);
+    const html = boardHtml([going, done, old], 2 * MIN);
+    expect(html).toContain('<input type="radio" name="tab" class="tab" id="tab-going" value="going" checked>');
+    expect(html).toContain('<label for="tab-going">Going · 1</label><label for="tab-finished">Finished · 1</label><label for="tab-archive">Archive · 1</label>');
     const panel = (key: string) => html.match(new RegExp(`<div class="panel" data-panel="${key}">(.*?)</div>(?=<div class="panel"|$)`))![1];
     expect(panel('going')).toContain('<section class="active"');
-    expect(panel('going')).not.toContain('data-key="done"');
     expect(panel('finished')).toMatch(/^<details class="finished" data-key="done"[^>]*><summary>.*<\/summary><table>/);
-    expect(boardHtml([going], 2 * MIN)).toContain('Nothing finished lately.');
+    expect(panel('archive')).toMatch(/^<details class="finished" data-key="old"/);
+    expect(boardHtml([going], 2 * MIN)).toContain('Nothing archived.');
+  });
+
+  it('shows each panel only when its tab is checked', async () => {
+    const { pageHtml } = await import('../src/view/html');
+    for (const key of ['going', 'finished', 'archive']) {
+      expect(pageHtml('')).toContain(`#tab-${key}:checked~.panel[data-panel="${key}"]{display:block}`);
+    }
   });
 
   it('escapes text before drawing it', () => {
     const card = buildCard('s', [cmd(0, 'plan', '<img>', 'A')], live('busy'), 0)!;
-    expect(boardHtml([card], 0)).not.toContain('<img>');
+    expect(boardHtml([on('going', card)], 0)).not.toContain('<img>');
   });
 });
 
@@ -190,7 +219,7 @@ describe('logs on disk', () => {
     fs.writeFileSync(path.join(home, 'sessions', '1.json'),
       JSON.stringify({ pid: process.pid, sessionId: 'open', cwd: '/x/demo', status: 'busy', statusUpdatedAt: Date.now() }));
     expect(readEvents('closed')).toHaveLength(1);
-    expect(readBoard({ finishedMs: MIN, stoppedMs: MIN }, Date.now()).map((c) => [c.id, c.state]))
+    expect(readBoard({ finishedMs: MIN, stoppedMs: MIN, archivedMs: MIN }, Date.now()).map((c) => [c.id, c.state]))
       .toEqual([['open', 'active'], ['closed', 'stopped']]);
   });
 

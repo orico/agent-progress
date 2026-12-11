@@ -1,6 +1,7 @@
 /** Entry of the separately built board file: reads the sessions and draws the whole page. */
 import { BOARD_CONTRACT, BoardModule } from './boardModule';
-import { Keep, readBoard } from './core/board';
+import { readBoard } from './core/board';
+import { Keep } from './core/keep';
 import { boardHtml, pageHtml } from './view/html';
 
 export const contract: BoardModule['contract'] = BOARD_CONTRACT;

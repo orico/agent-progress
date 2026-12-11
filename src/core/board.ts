@@ -5,6 +5,7 @@ import { Eta, planEta, stepEta } from './eta';
 import { LiveSession, readLiveSessions } from './liveSessions';
 import { pauseState } from './pause';
 import { buildPlan, fraction, leaves, Plan, planFraction, statusOf, Step } from './plan';
+import { archivedMs, Keep } from './keep';
 import { judge, State } from './state';
 import { loggedSessions, readEvents } from './store';
 
@@ -21,7 +22,9 @@ export interface Card {
   lastNews: number;
   steps: Row[];
 }
-export interface Keep { finishedMs: number; stoppedMs: number }
+/** Which tab a session is drawn in. */
+export type Shelf = 'going' | 'finished' | 'archive';
+export type ShelvedCard = Card & { shelf: Shelf };
 
 export const COMPARE_MS = 15 * 60_000;
 const ONE_SHOT_ENTRYPOINT = 'sdk-cli';
@@ -86,18 +89,27 @@ export function buildCard(id: string, events: Event[], live: LiveSession | undef
   };
 }
 
-/** Finished and stopped sessions leave the board after a while; their logs stay on disk. */
-export function isShown(card: Card, keep: Keep, now: number): boolean {
-  if (card.state === 'finished') return now - card.lastNews <= keep.finishedMs;
-  if (card.state === 'stopped') return now - card.lastNews <= keep.stoppedMs;
-  return true;
+/**
+ * The tab a session belongs in, or none once it has been quiet too long; its log stays on disk.
+ * Finished sessions move from Finished to Archive, stopped ones leave Going.
+ */
+export function shelfOf(card: Card, keep: Keep, now: number): Shelf | undefined {
+  const age = now - card.lastNews;
+  if (card.state === 'stopped') return age <= keep.stoppedMs ? 'going' : undefined;
+  if (card.state !== 'finished') return 'going';
+  if (age <= keep.finishedMs) return 'finished';
+  return age <= archivedMs(keep) ? 'archive' : undefined;
 }
 
-export function readBoard(keep: Keep, now: number): Card[] {
+export function readBoard(keep: Keep, now: number): ShelvedCard[] {
   const live = new Map(readLiveSessions().map((s) => [s.sessionId, s]));
-  const ids = new Set([...live.keys(), ...loggedSessions(now - Math.max(keep.finishedMs, keep.stoppedMs))]);
+  const oldest = now - Math.max(keep.finishedMs, keep.stoppedMs, archivedMs(keep));
+  const ids = new Set([...live.keys(), ...loggedSessions(oldest)]);
   return [...ids]
     .flatMap((id) => buildCard(id, readEvents(id), live.get(id), now) ?? [])
-    .filter((card) => isShown(card, keep, now))
+    .flatMap((card) => {
+      const shelf = shelfOf(card, keep, now);
+      return shelf ? [{ ...card, shelf }] : [];
+    })
     .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || b.lastNews - a.lastNews);
 }

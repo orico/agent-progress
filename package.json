@@ -32,15 +32,20 @@
     "configuration": {
       "title": "Agent Progress",
       "properties": {
-        "agentProgress.keepFinishedMinutes": {
+        "agentProgress.keepFinishedHours": {
           "type": "number",
-          "default": 30,
-          "description": "Minutes a finished session stays on the board."
+          "default": 5,
+          "description": "Hours a finished session stays in the Finished tab before it moves to Archive."
         },
         "agentProgress.keepStoppedHours": {
           "type": "number",
           "default": 24,
           "description": "Hours a stopped session stays on the board."
+        },
+        "agentProgress.keepArchivedDays": {
+          "type": "number",
+          "default": 7,
+          "description": "Days a finished session stays in the Archive tab."
         }
       }
     }

@@ -2,7 +2,7 @@
  * What the extension and the separately built board file agree on. The board file holds all the
  * code that changes often, so a new copy is picked up without reloading the editor window.
  */
-import type { Keep } from './core/board';
+import type { Keep } from './core/keep';
 
 /** Raise this whenever `renderPage` changes shape; an older extension then keeps its own copy. */
 export const BOARD_CONTRACT = 1;
