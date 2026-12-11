@@ -1,5 +1,5 @@
 /** Turns a session's events into its stages, subtasks and percent done. */
-import { Event, PlanStep } from './events';
+import { Event, namesStep, PlanStep } from './events';
 
 export interface Count { done: number; total: number; since: number; first: number; last: number }
 export interface Step {
@@ -9,6 +9,8 @@ export interface Step {
   startedAt?: number;
   doneAt?: number;
   count?: Count;
+  /** How long the agent expects the step to take. */
+  estimateMs?: number;
   children: Step[];
 }
 export interface Plan { title: string; steps: Step[] }
@@ -23,9 +25,9 @@ function buildSteps(wanted: PlanStep[], previous: Step[]): Step[] {
   const known = new Map(flatten(previous).map((s) => [s.name, s]));
   const roots: Step[] = [];
   const byId = new Map<string, Step>();
-  for (const { id, name } of wanted) {
+  for (const { id, name, estimateMs } of wanted) {
     const old = known.get(name);
-    const step: Step = { status: 'waiting', ...old, id, name, children: [] };
+    const step: Step = { status: 'waiting', ...old, id, name, children: [], estimateMs: estimateMs ?? old?.estimateMs };
     const parent = byId.get(id.split('.').slice(0, -1).join('.'));
     (parent ? parent.children : roots).push(step);
     byId.set(id, step);
@@ -43,9 +45,13 @@ export function buildPlan(events: Event[]): Plan | undefined {
       plan = { title: event.title, steps: buildSteps(event.steps, plan?.steps ?? []) };
       continue;
     }
-    if (event.kind !== 'start' && event.kind !== 'done' && event.kind !== 'count') continue;
+    if (!namesStep(event)) continue;
     const step = find(event.step);
     if (!step) continue;
+    if (event.kind === 'estimate') {
+      step.estimateMs = event.ms;
+      continue;
+    }
     step.startedAt ??= event.t;
     if (event.kind === 'count') {
       const { done, total } = event;

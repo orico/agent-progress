@@ -1,15 +1,26 @@
 /** Everything the side bar shows, computed from the logs and the open sessions. */
 import * as path from 'path';
 import { Event, isTypedPrompt } from './events';
-import { Eta, planEta, stepEta } from './eta';
+import { Eta, planEta } from './eta';
 import { LiveSession, readLiveSessions } from './liveSessions';
 import { pauseState } from './pause';
 import { buildPlan, fraction, leaves, Plan, planFraction, statusOf, Step } from './plan';
 import { archivedMs, Keep } from './keep';
+import { Projection, Schedule, schedule, Total } from './schedule';
 import { judge, State } from './state';
 import { loggedSessions, readEvents } from './store';
 
-export interface Row { name: string; status: Step['status']; share: number; count?: { done: number; total: number }; eta?: number; startedAt?: number; children: Row[] }
+export interface Row {
+  name: string;
+  status: Step['status'];
+  share: number;
+  count?: { done: number; total: number };
+  /** When the step should end: measured, or from the agent's estimate. */
+  end?: Projection;
+  estimateMs?: number;
+  startedAt?: number;
+  children: Row[];
+}
 export interface Card {
   id: string;
   project: string;
@@ -21,6 +32,8 @@ export interface Card {
   etaBefore?: number;
   lastNews: number;
   steps: Row[];
+  /** When the whole plan should end; only for work still on the go. */
+  total?: Total;
 }
 /** Which tab a session is drawn in. */
 export type Shelf = 'going' | 'finished' | 'archive';
@@ -31,15 +44,19 @@ const ONE_SHOT_ENTRYPOINT = 'sdk-cli';
 const TITLE_LENGTH = 70;
 const ORDER: State[] = ['holding', 'active', 'stopped', 'finished'];
 
-const row = (step: Step, now: number): Row => ({
+const row = (step: Step, times: Schedule): Row => ({
   name: step.name,
   status: statusOf(step),
   share: fraction(step),
   count: step.count && { done: step.count.done, total: step.count.total },
-  eta: stepEta(step, now),
+  end: times.of(step),
+  estimateMs: step.estimateMs,
   startedAt: step.startedAt,
-  children: step.children.map((c) => row(c, now)),
+  children: step.children.map((c) => row(c, times)),
 });
+
+/** Work that is going or waiting for the person; a closed or finished session has no end ahead. */
+const ON_THE_GO: State[] = ['active', 'holding'];
 
 const sameWork = (a: Plan, b: Plan) =>
   a.title === b.title && leaves(a.steps).map((s) => s.name).join('\n') === leaves(b.steps).map((s) => s.name).join('\n');
@@ -74,6 +91,7 @@ export function buildCard(id: string, events: Event[], live: LiveSession | undef
   const cwd = live?.cwd || signals.find((s) => s.cwd)?.cwd || '';
   const running = state === 'active';
   const eta = running && plan ? planEta(plan, now) : undefined;
+  const times = plan && schedule(plan, now);
 
   return {
     id,
@@ -85,7 +103,8 @@ export function buildCard(id: string, events: Event[], live: LiveSession | undef
     eta,
     etaBefore: plan && eta && etaBefore(events, plan, eta, now - COMPARE_MS),
     lastNews: Math.max(live?.statusAt ?? 0, events.at(-1)?.t ?? 0),
-    steps: plan ? plan.steps.map((s) => row(s, now)) : [],
+    steps: plan && times ? plan.steps.map((s) => row(s, times)) : [],
+    total: ON_THE_GO.includes(state) ? times?.total : undefined,
   };
 }
 

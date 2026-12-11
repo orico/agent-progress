@@ -8,10 +8,10 @@ import { KEEP_DEFAULTS, keepFrom } from '../src/core/keep';
 import { Event } from '../src/core/events';
 import { planEta, stepEta } from '../src/core/eta';
 import { LiveSession } from '../src/core/liveSessions';
-import { buildPlan, fraction, planFraction, statusOf } from '../src/core/plan';
+import { buildPlan, flatten, fraction, planFraction, statusOf } from '../src/core/plan';
 import { appendEvent, readEvents } from '../src/core/store';
 import { hookEvent } from '../src/hook';
-import { boardHtml } from '../src/view/html';
+import { boardHtml, clock } from '../src/view/html';
 
 const MIN = 60_000;
 const cmd = (minute: number, ...args: string[]) => parseCommand(args, minute * MIN);
@@ -184,9 +184,9 @@ describe('board', () => {
     expect(html).toContain('<input type="radio" name="tab" class="tab" id="tab-going" value="going" checked>');
     expect(html).toContain('<label for="tab-going">Going · 1</label><label for="tab-finished">Finished · 1</label><label for="tab-archive">Archive · 1</label>');
     const panel = (key: string) => html.match(new RegExp(`<div class="panel" data-panel="${key}">(.*?)</div>(?=<div class="panel"|$)`))![1];
-    expect(panel('going')).toContain('<section class="active"');
-    expect(panel('finished')).toMatch(/^<details class="finished" data-key="done"[^>]*><summary>.*<\/summary><table>/);
-    expect(panel('archive')).toMatch(/^<details class="finished" data-key="old"/);
+    expect(panel('going')).toContain('<details class="card active" data-key="going:going" open');
+    expect(panel('finished')).toMatch(/^<details class="card finished" data-key="finished:done"[^>]*><summary>.*<\/summary><table>/);
+    expect(panel('archive')).toMatch(/^<details class="card finished" data-key="finished:old" title/);
     expect(boardHtml([going], 2 * MIN)).toContain('Nothing archived.');
   });
 
@@ -304,5 +304,98 @@ describe('tabs and folded cards', () => {
     const hash = createHash('sha256').update(script).digest('base64');
     expect(html).toContain(`script-src 'sha256-${hash}'`);
     expect(script).toContain('setState');
+  });
+});
+
+describe('estimates', () => {
+  const planned = cmd(0, 'plan', 'Job', 'Prepare ~10m', 'Train ~1h', '> fold one', 'Write up');
+
+  it('reads an estimate off the end of a step name, and changes it later', async () => {
+    const { formatDuration } = await import('../src/core/duration');
+    expect(numberSteps(['Train ~1.5h', 'No time', 'Price ~5 m'])).toEqual([
+      { id: '1', name: 'Train', estimateMs: 90 * MIN }, { id: '2', name: 'No time' }, { id: '3', name: 'Price ~5 m' }]);
+    expect(buildPlan([planned, cmd(1, 'estimate', '1', '25m')])!.steps[0].estimateMs).toBe(25 * MIN);
+    expect(() => cmd(1, 'estimate', '1', 'soon')).toThrow();
+    expect([45_000, 20 * MIN, 80 * MIN, 27 * 60 * MIN].map(formatDuration)).toEqual(['45s', '20m', '1h 20m', '1d 3h']);
+  });
+
+  it('lines waiting steps up one after another from their estimates', async () => {
+    const { schedule } = await import('../src/core/schedule');
+    const built = buildPlan([planned, cmd(0, 'estimate', '2.1', '30m'), cmd(0, 'estimate', '3', '5m')])!;
+    const times = schedule(built, 0);
+    expect(flatten(built.steps).map((s) => times.of(s)?.end)).toEqual([10, 40, 40, 45].map((m) => m * MIN));
+    expect(times.total).toEqual({ end: 45 * MIN, basis: 'estimate', unknown: false });
+  });
+
+  it('prefers the measured pace and counts a running step from its start', async () => {
+    const { schedule } = await import('../src/core/schedule');
+    const events = [planned, cmd(0, 'count', '1', '0', '100'), cmd(10, 'count', '1', '50', '100')];
+    const built = buildPlan(events)!;
+    expect(schedule(built, 10 * MIN).of(built.steps[0])).toEqual({ end: 20 * MIN, basis: 'items' });
+    const started = buildPlan([planned, cmd(0, 'start', '1')])!;
+    expect(schedule(started, 4 * MIN).of(started.steps[0])!.end).toBe(10 * MIN);
+    expect(schedule(started, 15 * MIN).of(started.steps[0])!.end).toBe(15 * MIN);
+  });
+
+  it('times a stage as one piece when nothing under it has a time', async () => {
+    const { schedule } = await import('../src/core/schedule');
+    const built = buildPlan([planned, cmd(0, 'estimate', '3', '5m')])!;
+    const times = schedule(built, 0);
+    expect(flatten(built.steps).map((s) => times.of(s)?.end)).toEqual([10, 70, undefined, 75].map((m) => m && m * MIN));
+  });
+
+  it('calls the total a lower bound while a step left has no time', async () => {
+    const { schedule } = await import('../src/core/schedule');
+    expect(schedule(buildPlan([planned])!, 0).total).toEqual({ end: 70 * MIN, basis: 'estimate', unknown: true });
+    expect(schedule(buildPlan([plan])!, 0).total).toBeUndefined();
+  });
+
+  it('draws estimated times with ~ and a total line, for a holding card too', () => {
+    const card = buildCard('s', [planned, cmd(0, 'estimate', '3', '5m'), hook(0, 'Stop')], live('idle'), 0)!;
+    expect(card.state).toBe('holding');
+    const html = boardHtml([on('going', card)], 0);
+    expect(html).toContain('<td>~10m</td><td>~00:10</td>'.replace('00:10', clock(10 * MIN, 0)));
+    expect(html).toMatch(/<tr class="total"[^>]*><td class="name"><div>Total<\/div><\/td><td class="count"><\/td><td>~1h 15m<\/td>/);
+  });
+
+  it('folds a card in Going to its title, bar and the step being worked on', () => {
+    const card = buildCard('s', [plan, cmd(1, 'done', '1'), cmd(2, 'start', '2.2')], live('busy'), 3 * MIN)!;
+    const html = boardHtml([on('going', card)], 3 * MIN);
+    expect(html).toMatch(/<summary><header>.*<progress[^>]*><\/progress><div class="current">second<\/div><\/summary><table>/);
+  });
+
+  it('draws no total for a finished or closed session', () => {
+    expect(buildCard('s', [planned, cmd(1, 'finish')], live('idle'), 2 * MIN)!.total).toBeUndefined();
+    expect(buildCard('s', [planned], undefined, 2 * MIN)!.total).toBeUndefined();
+  });
+});
+
+describe('machine row', () => {
+  it('reads memory, graphics chip and heat from what macOS prints', async () => {
+    const { parseMemory, parseGpu, parseHeat } = await import('../src/core/machine');
+    expect(parseMemory('System-wide memory free percentage: 65%')).toBe(35);
+    expect(parseGpu('"PerformanceStatistics" = {"Tiler Utilization %"=4,"Device Utilization %"=10}')).toBe(10);
+    expect(parseHeat('Note: No thermal warning level has been recorded')).toBe(0);
+    expect(parseHeat('Thermal warning level set to 2.')).toBe(2);
+    expect([parseMemory(''), parseGpu(''), parseHeat('')]).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('draws each reading in the board colours and leaves out missing ones', async () => {
+    const { machineHtml } = await import('../src/view/html');
+    const html = machineHtml({ cpu: 20, memory: 75, disk: 95, heat: 0 });
+    expect(html).toContain('<div class="cell active"');
+    expect(html).toContain('<div class="cell holding"');
+    expect(html).toContain('<div class="cell stopped"');
+    expect(html).toContain('<b>ok</b>');
+    expect(html).not.toContain('GPU');
+    expect(machineHtml({})).toBe('');
+  });
+
+  it('reads this computer without waiting on a command', async () => {
+    const { readMachine } = await import('../src/core/machine');
+    const started = Date.now();
+    const machine = readMachine(started);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    if (machine.disk !== undefined) expect(machine.disk).toBeGreaterThanOrEqual(0);
   });
 });
