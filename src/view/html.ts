@@ -1,6 +1,6 @@
 /** Draws the cards. Knows nothing about where they came from. */
 import { createHash } from 'crypto';
-import { Card, Row } from '../core/board';
+import { Card, Row, Shelf, ShelvedCard } from '../core/board';
 
 const QUIET_MS = 15 * 60_000;
 const SAME_ETA_MS = 2 * 60_000;
@@ -95,36 +95,43 @@ const finishedCardHtml = (card: Card, now: number) =>
   `<details class="${card.state}" data-key="${escape(card.id)}" title="${escape(card.title)}">` +
   `<summary>${headHtml(card, now)}</summary>${stepsHtml(card, now)}</details>`;
 
-/** The two tabs: sessions still going (holding, active or stopped), and finished ones. */
-const TABS = [
+/** The tabs, in order; the first is shown until another is picked. */
+const TABS: Array<{ key: Shelf; label: string; empty: string; draw: (card: Card, now: number) => string }> = [
   { key: 'going', label: 'Going', empty: 'Nothing running.', draw: cardHtml },
   { key: 'finished', label: 'Finished', empty: 'Nothing finished lately.', draw: finishedCardHtml },
-] as const;
-const DEFAULT_TAB = TABS[0].key;
-const tabOf = (card: Card) => (card.state === 'finished' ? 'finished' : 'going');
+  { key: 'archive', label: 'Archive', empty: 'Nothing archived.', draw: finishedCardHtml },
+];
+const tabId = (key: Shelf) => `tab-${key}`;
 
-export function boardHtml(cards: Card[], now: number): string {
+/**
+ * Each tab is a hidden radio button and a label that clicks it; the page's style shows the panel
+ * of the checked one. So tabs switch with no script at all.
+ */
+export function boardHtml(cards: ShelvedCard[], now: number): string {
   if (!cards.length) return '<p>No sessions.</p>';
-  const groups = TABS.map((tab) => ({ ...tab, cards: cards.filter((c) => tabOf(c) === tab.key) }));
-  const bar = groups.map((g) => `<button data-tab="${g.key}">${g.label} · ${g.cards.length}</button>`).join('');
+  const groups = TABS.map((tab) => ({ ...tab, cards: cards.filter((c) => c.shelf === tab.key) }));
+  const radios = groups.map((g, i) =>
+    `<input type="radio" name="tab" class="tab" id="${tabId(g.key)}" value="${g.key}"${i === 0 ? ' checked' : ''}>`).join('');
+  const labels = groups.map((g) => `<label for="${tabId(g.key)}">${g.label} · ${g.cards.length}</label>`).join('');
   const panels = groups.map((g) => `<div class="panel" data-panel="${g.key}">` +
     (g.cards.length ? g.cards.map((c) => g.draw(c, now)).join('') : `<p>${g.empty}</p>`) + `</div>`).join('');
-  return `<nav class="tabs">${bar}</nav>${panels}`;
+  return `${radios}<nav class="tabs">${labels}</nav>${panels}`;
 }
 
 /**
- * The page is written again whenever it changes, which would reset the chosen tab and fold every
- * finished card shut. This keeps both in the panel's own saved state and puts them back.
+ * The page is written again whenever it changes, which would go back to the first tab and fold
+ * every finished card shut. This keeps both in the panel's own saved state and puts them back.
  */
 const KEEP_CHOICES = `(() => {
   if (typeof acquireVsCodeApi !== 'function') return;
   const vscode = acquireVsCodeApi();
   const saved = vscode.getState() || {};
   const open = new Set(saved.open || []);
-  const save = () => vscode.setState({ tab: document.body.dataset.tab, open: [...open] });
-  document.body.dataset.tab = saved.tab || '${DEFAULT_TAB}';
-  for (const button of document.querySelectorAll('button[data-tab]')) {
-    button.addEventListener('click', () => { document.body.dataset.tab = button.dataset.tab; save(); });
+  let tab = saved.tab;
+  const save = () => vscode.setState({ tab, open: [...open] });
+  for (const radio of document.querySelectorAll('input.tab')) {
+    if (radio.value === tab) radio.checked = true;
+    radio.addEventListener('change', () => { tab = radio.value; save(); });
   }
   for (const card of document.querySelectorAll('details[data-key]')) {
     card.open = open.has(card.dataset.key);
@@ -136,13 +143,10 @@ const KEEP_CHOICES = `(() => {
 })();`;
 const KEEP_CHOICES_HASH = createHash('sha256').update(KEEP_CHOICES).digest('base64');
 
-/** Shows the chosen tab's panel and marks its button; the first tab when nothing is chosen yet. */
-const TAB_STYLE = TABS.map(({ key }) => {
-  const chosen = [`body[data-tab="${key}"]`, ...(key === DEFAULT_TAB ? ['body:not([data-tab])'] : [])];
-  const rule = (part: string) => chosen.map((body) => `${body} ${part}`).join(',');
-  return `${rule(`.panel[data-panel="${key}"]`)}{display:block}` +
-    `${rule(`button[data-tab="${key}"]`)}{opacity:1;border-bottom-color:var(--vscode-focusBorder)}`;
-}).join('\n');
+/** Shows the checked tab's panel and marks its label. */
+const TAB_STYLE = TABS.map(({ key }) =>
+  `#${tabId(key)}:checked~.panel[data-panel="${key}"]{display:block}` +
+  `#${tabId(key)}:checked~nav label[for="${tabId(key)}"]{opacity:1;border-bottom-color:var(--vscode-focusBorder)}`).join('\n');
 
 /** Below this width the item counts move to the row's tooltip. */
 const COUNT_COLUMN_MIN_PX = 260;
@@ -167,7 +171,9 @@ tr.done td{color:var(--vscode-testing-iconPassed,#3fb950)}
 summary{cursor:pointer;list-style:none} summary::-webkit-details-marker{display:none}
 details.finished{border-left:3px solid var(--c);padding:0 0 0 5px;margin:0 0 8px}
 nav.tabs{display:flex;gap:2px;margin:0 0 8px;border-bottom:1px solid var(--vscode-widget-border,#8883)}
-nav.tabs button{flex:1;padding:3px 0;background:none;border:0;border-bottom:2px solid transparent;color:inherit;font:inherit;font-weight:600;opacity:.6;cursor:pointer}
+input.tab{display:none}
+nav.tabs label{flex:1;padding:3px 0;text-align:center;border-bottom:2px solid transparent;font-weight:600;opacity:.6;cursor:pointer;user-select:none}
+nav.tabs label:hover{opacity:.85}
 .panel{display:none}
 ${TAB_STYLE}
 .count{display:none} @media (min-width:${COUNT_COLUMN_MIN_PX}px){.count{display:table-cell}}`;
